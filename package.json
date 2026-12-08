@@ -1,0 +1,34 @@
+{
+  "name": "orca-git-atlas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, and GitHub Pull Requests for Orca.",
+  "keywords": [
+    "orca-plugin",
+    "git",
+    "source-control",
+    "gitlens",
+    "blame",
+    "commit-graph",
+    "pull-requests"
+  ],
+  "author": "apple-ouyang (https://github.com/apple-ouyang)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/apple-ouyang/orca-git-atlas.git"
+  },
+  "homepage": "https://github.com/apple-ouyang/orca-git-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/apple-ouyang/orca-git-atlas/issues"
+  },
+  "scripts": {
+    "test": "node test/panel.smoke.mjs && node test/editor.smoke.mjs"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "jsdom": "^24.1.3",
+    "typescript": "^5.9.3"
+  }
+}

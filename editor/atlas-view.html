@@ -1,0 +1,1695 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  /* The sandbox allows only inline script and style, so this one file is the whole editor. */
+  :root {
+    --dim: var(--orca-muted-foreground);
+    --line: var(--orca-border);
+    --hover: color-mix(in srgb, var(--orca-foreground) 8%, transparent);
+    --add: #73c991; --del: #c74e39; --mod: #e2c08d;
+    --add-bg: rgba(115, 201, 145, 0.13); --del-bg: rgba(199, 78, 57, 0.15);
+    --add-hl: rgba(115, 201, 145, 0.34); --del-hl: rgba(199, 78, 57, 0.38);
+    --mono: var(--orca-font-mono, ui-monospace, Menlo, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 13px/1.45 var(--orca-font-sans, system-ui, sans-serif); color: var(--orca-foreground); background: var(--orca-background); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  header { padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+  .subject { font-size: 16px; font-weight: 600; margin: 0 0 4px; user-select: text; }
+  .meta { color: var(--dim); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; user-select: text; }
+  .hash { font-family: var(--mono); font-size: 12px; }
+  .body { margin: 8px 0 0; white-space: pre-wrap; color: var(--dim); font-size: 12px; max-height: 120px; overflow: auto; user-select: text; }
+  .bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 6px 20px;
+         background: var(--orca-background); border-bottom: 1px solid var(--line); }
+  .bar .sum { color: var(--dim); flex: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+  .seg button { padding: 2px 10px; font-size: 12px; }
+  .seg button.on { background: var(--hover); font-weight: 600; }
+  .stat-add { color: var(--add); font-family: var(--mono); } .stat-del { color: var(--del); font-family: var(--mono); }
+
+  .file { border-bottom: 1px solid var(--line); }
+  .file-h { position: sticky; top: 34px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 5px 20px;
+            background: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); cursor: pointer; }
+  .file-h:hover { background: var(--hover); }
+  .file-h .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; user-select: text; }
+  .file-h .st { font-weight: 700; font-size: 11px; width: 14px; text-align: center; }
+  .chev { transition: transform .1s; } .collapsed .chev { transform: rotate(-90deg); }
+  .collapsed .file-body { display: none; }
+  .note { padding: 10px 20px; color: var(--dim); }
+  .num { color: var(--dim); font-weight: 400; }
+  .dim { color: var(--dim); }
+  .grow { flex: 1; }
+  .btn { border: 1px solid var(--line); border-radius: 5px; padding: 2px 10px; font-size: 12px; }
+  .btn:hover { background: var(--hover); }
+  /* Orca keeps state quiet: an outlined label, no colored fills. */
+  .state { padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: 500; border: 1px solid var(--line); background: var(--hover); }
+  .chips { gap: 6px; margin-top: 8px; }
+  .chip { padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
+  .chip.ok { color: var(--add); border-color: var(--add); } .chip.bad { color: var(--del); border-color: var(--del); } .chip.wait { color: var(--mod); border-color: var(--mod); }
+  .body.big { max-height: 220px; margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; color: var(--orca-foreground); }
+  .sec { margin-top: 8px; }
+  .sec-h2 { display: flex; align-items: center; gap: 6px; font-weight: 600; padding: 3px 0; }
+  .sec-h2 .cnt { color: var(--dim); font-weight: 400; }
+  .sec-b { padding: 4px 0 4px 18px; }
+  .msg { padding: 4px 0; } .msg-h { color: var(--dim); font-size: 12px; }
+  .msg .body { margin: 2px 0 6px; max-height: 160px; }
+  .err { color: var(--orca-destructive, #f48771); }
+
+  .scroll { overflow-x: auto; }
+  table.diff { border-collapse: collapse; width: 100%; font: 12px/1.55 var(--mono); table-layout: fixed; }
+  /* Long lines wrap inside their column instead of being cut off at the half-width edge. */
+  table.diff td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+  table.diff td.no { width: 48px; text-align: right; color: var(--dim); user-select: none; padding: 0 6px; opacity: .8; white-space: pre; }
+  table.diff td.code { user-select: text; }
+  table.inline td.code { width: auto; }
+  tr.hunk td { background: var(--hover); color: var(--orca-primary, #3794ff); padding: 2px 8px; }
+  td.add { background: var(--add-bg); } td.del { background: var(--del-bg); } td.empty { background: color-mix(in srgb, var(--orca-foreground) 4%, transparent); }
+  td.no.add { background: var(--add-bg); } td.no.del { background: var(--del-bg); }
+  mark.a { background: var(--add-hl); color: inherit; } mark.d { background: var(--del-hl); color: inherit; }
+  tr.meta td { color: var(--dim); font-style: italic; }
+  col.no { width: 48px; }
+  /* Line and hunk staging (working-tree diffs only). */
+  tr.hunk td { position: relative; }
+  /* VS Code's centre gutter: one column between the panes holds the Revert and Stage buttons of each change block. */
+  td.mid { position: relative; padding: 0; background: var(--orca-background); }
+  col.mid { width: 28px; }
+  .blk { position: absolute; top: 1px; left: 3px; width: 22px; display: flex; flex-direction: column; gap: 1px; z-index: 1; }
+  .blk button { height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--orca-foreground); opacity: .75; background: var(--orca-background); }
+  .blk button:hover { opacity: 1; background: var(--hover); }
+  .blk button svg { width: 14px; height: 14px; stroke-width: 1.6; }
+  .blk button.sure { background: var(--del); color: #fff; opacity: 1; }
+  table.diff.pick td.no { cursor: pointer; }
+  .cmenu { position: fixed; z-index: 50; min-width: 210px; padding: 4px; background: var(--orca-popover, var(--orca-background)); color: var(--orca-foreground);
+           border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 12px; }
+  .cmenu button { display: block; width: 100%; text-align: left; padding: 5px 10px; border-radius: 4px; }
+  .cmenu button:hover:not([disabled]) { background: var(--hover); }
+  .cmenu button[disabled] { opacity: .45; cursor: default; }
+  .cmenu button.warn { color: var(--del); } .cmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  .split td.mid { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+
+  /* ---- pull request page ---- */
+  .titlerow { display: flex; align-items: center; gap: 8px; }
+  .titlerow .subject { margin: 0; }
+  .titleinput { flex: 1; font: inherit; font-size: 15px; padding: 3px 8px; color: inherit; background: var(--orca-background); border: 1px solid var(--line); border-radius: 5px; }
+  .pencil { color: var(--dim); padding: 3px; border-radius: 4px; } .pencil:hover { background: var(--hover); color: var(--orca-foreground); }
+  .branches code, code { font: 12px var(--mono); background: var(--hover); padding: 1px 6px; border-radius: 4px; }
+  .meta { margin-top: 6px; }
+  .props { display: grid; grid-template-columns: 90px 1fr 24px; gap: 8px 8px; align-items: center; margin-top: 12px; }
+  .props .k { color: var(--dim); } .props .v { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; min-width: 0; }
+  .person { display: inline-flex; align-items: center; gap: 6px; }
+  .av { width: 20px; height: 20px; border-radius: 50%; flex: none; object-fit: cover; }
+  .av.ini { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 600; }
+  .login { font-weight: 600; } .when { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  .rv.ok { color: var(--add); } .rv.bad { color: var(--del); }
+  .notice { margin-top: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--hover); }
+  .notice.err { color: var(--orca-destructive, #f48771); border-color: var(--orca-destructive, #f48771); }
+  .tabs { display: flex; gap: 2px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  .tabs button { padding: 8px 12px; color: var(--dim); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button:hover { color: var(--orca-foreground); }
+  .tabs button.on { color: var(--orca-foreground); font-weight: 600; border-bottom-color: var(--orca-primary, #3794ff); }
+  .tabs .cnt { background: var(--hover); border-radius: 9px; padding: 0 7px; font-size: 11px; font-weight: 400; }
+  .tabbody { padding: 14px 20px 40px; } .tabbody:has(.bar) { padding: 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 0 0 12px; }
+  .card-h { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background)); border-bottom: 1px solid var(--line); }
+  .card-b { padding: 10px 12px; user-select: text; }
+  .inline-c { padding: 8px 12px; border-top: 1px solid var(--line); }
+  .reacts { display: flex; gap: 6px; padding: 0 12px 10px; } .react { border: 1px solid var(--line); border-radius: 12px; padding: 1px 8px; font-size: 12px; }
+  .timeline { display: flex; flex-direction: column; margin-bottom: 12px; }
+  .timeline > .card { margin: 6px 0; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
+  .row .ic { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--dim); }
+  .row .ic svg { width: 14px; height: 14px; }
+  .row.ev { color: var(--orca-foreground); } .row .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* In the conversation, commits sit one step in from the events around them, as on GitHub. */
+  .timeline.conv .row.commit { padding-left: 32px; }
+  .row.commit.open { cursor: pointer; } .row.commit.open:hover .subj, .row.commit.open:hover .hash { text-decoration: underline; }
+  .row.commit .hash { color: var(--orca-primary, #7aa2d8); } .row.commit:hover { background: var(--hover); border-radius: 4px; }
+  .mergebox, .review-box, .composer { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 10px 0; }
+  .mb-row { display: flex; align-items: center; gap: 12px; }
+  .mb-line { margin-bottom: 8px; } .mb-line.bad { color: var(--del); }
+  .mb-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .using { color: var(--dim); }
+  .chk { display: inline-flex; gap: 5px; align-items: center; color: var(--dim); }
+  select, textarea, #pickfilter { font: inherit; color: inherit; background: var(--orca-background); border: 1px solid var(--line); border-radius: 5px; }
+  select { padding: 3px 6px; }
+  textarea { width: 100%; min-height: 84px; padding: 8px 10px; resize: vertical; display: block; } textarea.tall { min-height: 200px; }
+  textarea:focus, #pickfilter:focus, .titleinput:focus { outline: 1px solid var(--orca-primary, #3794ff); }
+  .comp-f, .rb-f { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .rb-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .rb-opts { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; } .radio { display: flex; gap: 8px; align-items: flex-start; }
+  /* Buttons are the grey ones Orca uses; nothing is green or purple. */
+  .btn.primary { background: color-mix(in srgb, var(--orca-foreground) 14%, transparent); border-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
+  .btn.primary:hover { background: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
+  .btn[disabled], .btn.primary[disabled] { opacity: .45; cursor: default; background: transparent; color: var(--dim); border-color: var(--line); }
+  .row .btn { padding: 1px 10px; }
+  .picker { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--orca-background); }
+  .picker-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #pickfilter { width: 100%; padding: 4px 8px; margin-bottom: 6px; }
+  .opts { max-height: 220px; overflow: auto; } .opt { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 4px 6px; border-radius: 4px; } .opt:hover { background: var(--hover); }
+  .opt .tick { width: 14px; } .opt .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .mention { color: var(--orca-primary, #7aa2d8); } .task { opacity: .8; }
+  /* rendered Markdown */
+  .md { line-height: 1.55; overflow-wrap: anywhere; } .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+  .md p { margin: 0 0 10px; } .md-h { margin: 14px 0 8px; font-weight: 600; } h1.md-h { font-size: 1.5em; border-bottom: 1px solid var(--line); padding-bottom: 4px; } h2.md-h { font-size: 1.3em; border-bottom: 1px solid var(--line); padding-bottom: 3px; } h3.md-h { font-size: 1.12em; }
+  .md ul, .md ol { margin: 0 0 10px; padding-left: 22px; } .md blockquote { margin: 0 0 10px; padding: 0 12px; border-left: 3px solid var(--line); color: var(--dim); }
+  .md-code { margin: 0 0 10px; padding: 10px 12px; background: var(--hover); border-radius: 6px; overflow: auto; font: 12px/1.5 var(--mono); }
+  .md-code code { background: none; padding: 0; }
+  .md-table { border-collapse: collapse; margin: 0 0 10px; } .md-table th, .md-table td { border: 1px solid var(--line); padding: 4px 10px; } .md-table th { background: var(--hover); }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+  .md-link { color: var(--orca-primary, #58a6ff); text-decoration: none; } .md-link:hover { text-decoration: underline; }
+
+  /* ===== Orca skin: Orca's neutral tokens, Geist, a see-through page, rounded cards and quiet buttons ===== */
+  :root {
+    --radius: var(--orca-radius, .625rem);
+    --r-sm: calc(var(--radius) - 4px);
+    --r-md: calc(var(--radius) - 2px);
+    --hover: color-mix(in srgb, var(--orca-foreground) 7%, transparent);
+    --add: #6fcf97; --del: #ef6b57; --mod: #d8b56d;
+  }
+  :root:root { --orca-background: color-mix(in srgb, var(--orca-card) 97%, var(--orca-foreground)); --surface: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); }
+  html, body { background: var(--orca-background); }
+  body { letter-spacing: -.003em; -webkit-font-smoothing: antialiased; }
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent) transparent; }
+  :focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+  input[type=checkbox] { accent-color: var(--orca-primary); }
+  header { padding: 18px 24px 14px; }
+  .subject { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+  .num { font-weight: 400; }
+  .bar { background: color-mix(in srgb, var(--orca-background) 92%, transparent); backdrop-filter: blur(8px); }
+  .file { border-bottom: 0; margin: 10px 20px; border: 1px solid var(--line); border-radius: var(--r-md); }
+  .file-h { border-radius: var(--r-md) var(--r-md) 0 0; background: var(--surface); padding: 8px 14px; }
+  .collapsed .file-h { border-radius: var(--r-md); }
+  .scroll { border-radius: 0 0 var(--r-md) var(--r-md); }
+  .note { padding: 12px 20px; }
+  .btn { border: 1px solid var(--orca-input); border-radius: var(--r-md); padding: 2px 12px; line-height: 1.5; font-size: 12.5px; font-weight: 500; background: transparent; }
+  .btn:hover { background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); }
+  .btn.primary { background: var(--orca-primary); color: var(--orca-primary-foreground); border-color: transparent; }
+  .btn.primary:hover { background: color-mix(in srgb, var(--orca-primary) 86%, transparent); }
+  .btn[disabled], .btn.primary[disabled] { opacity: .45; cursor: default; background: transparent; color: var(--dim); border-color: var(--line); }
+  .state { border-radius: 9999px; padding: 2px 10px; background: var(--orca-muted); border: 0; font-weight: 500; }
+  .chip { border-radius: 9999px; padding: 1px 9px; }
+  .seg { border-radius: var(--r-md); border-color: var(--orca-input); } .seg button { padding: 3px 12px; }
+  .seg button.on { background: var(--orca-muted); }
+  .props { margin-top: 14px; }
+  .tabs { padding: 0 20px; margin-top: 4px; }
+  .tabs button { padding: 10px 14px; font-weight: 500; }
+  .tabs button.on { border-bottom-color: var(--orca-foreground); }
+  .tabs .cnt { background: var(--orca-muted); border-radius: 9999px; }
+  .tabbody { padding: 18px 24px 48px; }
+  .card, .mergebox, .review-box, .composer { background: var(--surface); border-radius: var(--radius); }
+  .card-h { background: transparent; }
+  .card.review .card-h { background: transparent; }
+  .row.commit:hover, .row.ev:hover { background: var(--hover); border-radius: var(--r-sm); }
+  textarea, select, #pickfilter, .titleinput { background: color-mix(in srgb, var(--orca-foreground) 4%, transparent); border: 1px solid var(--orca-input); border-radius: var(--r-md); }
+  textarea:focus, #pickfilter:focus, .titleinput:focus, select:focus { outline: none; border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 30%, transparent); }
+  .picker { background: var(--orca-popover); border-radius: var(--radius); box-shadow: 0 12px 32px -8px rgba(0,0,0,.6); }
+  .opt { border-radius: var(--r-sm); }
+  .notice { border-radius: var(--r-md); background: var(--surface); }
+  .md-link, .md a { color: #7ab7ff; }
+  .md-code, .md code, code { background: color-mix(in srgb, var(--orca-foreground) 9%, transparent); }
+  .md-code { border-radius: var(--r-md); }
+  .md-table { border-radius: var(--r-sm); }
+  .react { border-radius: 9999px; background: var(--hover); border-color: transparent; }
+  .pencil { border-radius: var(--r-sm); }
+
+  /* PR state colors: subtle tints, as Orca's own labels. */
+  .stline { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; line-height: 20px; }
+  .stline .meta-line { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); flex-wrap: wrap; }
+  .stline .person { gap: 6px; } .stline .login { color: var(--orca-foreground); }
+  .stline .av { width: 18px; height: 18px; }
+  .toast { position: fixed; right: 18px; bottom: 18px; z-index: 200; display: flex; align-items: center; gap: 8px; padding: 9px 14px; font-size: 13px;
+           color: var(--orca-popover-foreground, var(--orca-foreground)); background: var(--orca-popover); border-radius: var(--radius);
+           box-shadow: 0 12px 32px -8px rgba(0,0,0,.65), 0 0 0 1px var(--line); opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; pointer-events: none; }
+  .toast.on { opacity: 1; transform: none; }
+  .toast.bad svg { display: none; } .toast.bad { border-color: var(--del); color: var(--del); }
+  .toast svg { width: 15px; height: 15px; color: #6fcf97; }
+  .stat { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .stat svg { width: 14px; height: 14px; }
+  .stat.open { color: #6fcf97; } .stat.draft { color: var(--dim); } .stat.merged { color: #b9a4fb; } .stat.closed { color: #f08a7a; }
+  .state.open { background: color-mix(in srgb, #22c55e 16%, transparent); color: #6fcf97; }
+  .state.draft { background: color-mix(in srgb, var(--orca-foreground) 11%, transparent); color: var(--dim); }
+  .state.merged { background: color-mix(in srgb, #a78bfa 18%, transparent); color: #b9a4fb; }
+  .state.closed { background: color-mix(in srgb, #ef4444 16%, transparent); color: #f08a7a; }
+  #tip { position: fixed; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .08s; max-width: 260px; padding: 4px 8px; font-size: 12px;
+         line-height: 1.3; white-space: pre-line; background: var(--orca-popover); border-radius: var(--r-sm); box-shadow: 0 6px 18px -4px rgba(0,0,0,.6), 0 0 0 1px var(--line); }
+  #tip.on { opacity: 1; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  .sk { display: inline-block; border-radius: 6px; vertical-align: middle;
+        background: linear-gradient(90deg, var(--hover) 30%, color-mix(in srgb, var(--orca-foreground) 15%, transparent) 50%, var(--hover) 70%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+  .skel { padding: 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+
+  /* Diff colours: whole lines filled, text left plain. Mixed from the host's own background so they read in Orca's light and dark themes alike
+     (a fixed dark fill made the text unreadable on a light theme). */
+  :root:root { --add-bg: color-mix(in srgb, #3fb950 20%, var(--orca-background, #141414)); --del-bg: color-mix(in srgb, #f85149 22%, var(--orca-background, #141414));
+               --add-hl: color-mix(in srgb, #3fb950 40%, var(--orca-background, #141414)); --del-hl: color-mix(in srgb, #f85149 42%, var(--orca-background, #141414)); }
+
+  /* ---- Git Atlas: File Blame & File History view ---- */
+  .atlas-bar { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+               padding: 8px 18px; background: var(--orca-background); border-bottom: 1px solid var(--line); }
+  .atlas-bar .path-title { font-family: var(--mono); font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .atlas-bar input.search { width: 220px; padding: 3px 8px; font: inherit; font-size: 12px; color: inherit; background: var(--hover);
+                            border: 1px solid var(--line); border-radius: 5px; outline: none; }
+  .atlas-bar input.search:focus { border-color: var(--orca-ring, #3794ff); }
+  .blame-card { margin: 10px 18px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px;
+                background: color-mix(in srgb, var(--orca-foreground) 4%, var(--orca-background)); }
+  .blame-card .bc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .blame-card .bc-sub { font-weight: 600; font-size: 13px; flex: 1; min-width: 180px; }
+  .blame-card .bc-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  table.blame { border-collapse: collapse; width: 100%; font: 12px/1.55 var(--mono); }
+  table.blame tr { cursor: pointer; }
+  table.blame tr:hover { background: var(--hover); }
+  table.blame tr.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 14%, transparent); }
+  table.blame tr.same-commit { background: color-mix(in srgb, var(--orca-primary, #3794ff) 7%, transparent); }
+  table.blame td { padding: 0 8px; vertical-align: top; }
+  table.blame td.heat { width: 4px; padding: 0; }
+  table.blame td.gutter { width: 250px; max-width: 250px; color: var(--dim); font-family: var(--orca-font-sans, system-ui, sans-serif);
+                          font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--line); user-select: none; }
+  table.blame td.gutter.cont { opacity: .28; }
+  table.blame td.no { width: 46px; text-align: right; color: var(--dim); user-select: none; opacity: .75; }
+  table.blame td.code { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .fh-list { padding: 8px 18px 40px; }
+  .fh-item { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
+  .fh-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer;
+             background: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); }
+  .fh-head:hover { background: var(--hover); }
+  .fh-head .fh-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .fh-head .fh-meta { color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+
+  /* ---- Git Atlas: Full-width Commit Graph view ---- */
+  .graph-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .graph-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(360px, 1.3fr) minmax(300px, 1fr); }
+  @media (max-width: 820px) { .graph-split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+  .graph-pane { overflow-y: auto; border-right: 1px solid var(--line); }
+  .graph-inspector { overflow-y: auto; padding: 14px 16px 32px; }
+  .g-row { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; height: 28px; cursor: pointer; font-size: 12px; }
+  .g-row:hover { background: var(--hover); }
+  .g-row.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 16%, transparent); }
+  .g-row .g-lane { flex: none; height: 28px; display: block; }
+  .g-row .g-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-row .g-author { color: var(--dim); font-size: 11px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+  .g-row .g-date { color: var(--dim); font-size: 11px; white-space: nowrap; flex: none; }
+  .g-row .g-sha { font-family: var(--mono); font-size: 11px; color: var(--dim); flex: none; }
+  .g-badges { display: inline-flex; gap: 4px; flex: none; max-width: 40%; overflow: hidden; }
+  .g-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; white-space: nowrap; border: 1px solid var(--line); background: var(--hover); }
+  .g-badge.head { border-color: #3b82f6; color: #7ab7ff; font-weight: 600; }
+  .g-badge.remote { border-color: #a78bfa; color: #c4b5fd; }
+  .gi-file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 5px; font-size: 12px; }
+  .gi-file:hover { background: var(--hover); }
+  .gi-file.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 14%, transparent); }
+  .gi-file .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
+  .gi-diff { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+</style>
+</head>
+<body>
+<div id="app"><div class="skel"><span class="sk" style="width:55%;height:20px"></span><span class="sk" style="width:35%;height:12px"></span><span class="sk" style="width:100%;height:64px;border-radius:10px"></span><span class="sk" style="width:100%;height:120px;border-radius:10px"></span></div></div>
+
+<script>
+'use strict'
+const LETTER_COLOR = { M: 'var(--mod)', A: 'var(--add)', D: 'var(--del)', R: 'var(--add)', C: 'var(--add)' }
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' })
+const chevron = '<svg class="chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg>'
+
+const freshPr = () => ({ tab: 'conv', tl: null, tlError: null, meta: null, picker: null, photos: {}, busy: false, notice: null, edit: null, reviewOpen: false,
+  mergeConfirm: false, revertConfirm: false, deleteConfirm: false, branchDeleted: false, mergeMethod: null, deleteBranch: null, filesOpened: false, draft: { comment: '', review: '', reviewEvent: 'comment', body: '', title: '' } })
+const freshAtlas = () => ({
+  blameTab: 'blame', blameData: null, blameRev: 'HEAD', blamePath: '', blameSelectedLine: null, blameFilter: '',
+  fileHistory: null, fhExpanded: {}, fhDiffs: {},
+  graphCommits: [], graphLanes: [], graphAll: true, graphQuery: '', graphLimit: 120, graphHasMore: false,
+  graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false
+})
+const state = Object.assign({ lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
+
+const I18N_ZH = {
+  'Line Blame': '逐行 Blame', 'File History': '文件历史', 'Open File': '打开文件', 'Back to HEAD': '回到 HEAD',
+  'Earlier change': '上一处修改', 'Open Commit Diff': '打开提交 Diff', 'Copy SHA': '复制 SHA', 'SHA copied.': '已复制 SHA。',
+  'Filter lines or author…': '按代码或作者筛选…', 'Blame here': '查看此处 Blame', 'Open Commit': '打开提交',
+  'No commits found for this file.': '未找到该文件的提交历史。', 'Loading…': '加载中…',
+  'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支',
+  'Search commits (message, @author, file:, change:, #sha)…': '搜索提交（消息、@作者、file:、change:、#sha）…',
+  'Refresh': '刷新', 'Load more commits': '加载更多提交', 'Select a commit to inspect details and files.': '点击左侧任意提交查看详情与变更文件。',
+  'Changed files': '变更文件', 'Open in Tab': '新标签页打开', 'Split': '双栏', 'Inline': '内联',
+  'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
+  'Truncated to first 5,000 lines.': '仅显示前 5,000 行。', 'No diff for this file.': '该文件无差异内容。',
+  'Showing blame at': '当前查看版本：', 'Click any line to inspect its commit and walk earlier changes.': '点击任意代码行查看提交详情并逐层往前追溯。'
+}
+const tr = (en) => (state.lang === 'zh' && I18N_ZH[en]) ? I18N_ZH[en] : en
+function resolveLang(setting) {
+  if (setting === 'zh-CN') return 'zh'
+  if (setting === 'en') return 'en'
+  return String((typeof orca !== 'undefined' && orca.locale) || navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+}
+state.lang = resolveLang('auto')
+
+function heatColor(h) {
+  // Interpolate cold blue (#3b82f6) to warm GitLens amber/orange (#f97316).
+  const t = Math.max(0, Math.min(1, Number(h) || 0))
+  const r = Math.round(59 + (249 - 59) * t)
+  const g = Math.round(130 + (115 - 130) * t)
+  const b = Math.round(246 + (22 - 246) * t)
+  return `rgb(${r},${g},${b})`
+}
+function relTime(ts) {
+  if (!ts) return ''
+  const sec = Math.max(0, Math.floor(Date.now() / 1000) - ts)
+  if (sec < 60) return state.lang === 'zh' ? '刚刚' : 'just now'
+  if (sec < 3600) { const m = Math.floor(sec / 60); return state.lang === 'zh' ? `${m} 分钟前` : `${m}m ago` }
+  if (sec < 86400) { const h = Math.floor(sec / 3600); return state.lang === 'zh' ? `${h} 小时前` : `${h}h ago` }
+  const d = Math.floor(sec / 86400)
+  if (d < 30) return state.lang === 'zh' ? `${d} 天前` : `${d}d ago`
+  if (d < 365) { const mo = Math.floor(d / 30); return state.lang === 'zh' ? `${mo} 个月前` : `${mo}mo ago` }
+  const y = Math.floor(d / 365)
+  return state.lang === 'zh' ? `${y} 年前` : `${y}y ago`
+}
+
+function request(name, input) {
+  // A commit stub names a commit; a pull request stub names a PR number. The worker validates either one again.
+  const k = state.stub.kind
+  const subject = k === 'pr' ? { number: state.stub.number }
+    : k === 'work' ? { staged: !!state.stub.staged }
+    : k === 'compare' ? (state.stub.to ? { from: state.stub.from, to: state.stub.to } : { from: state.stub.from })
+    : k === 'range' ? (state.stub.head ? { base: state.stub.base, head: state.stub.head } : { base: state.stub.base })
+    : (k === 'blame' || k === 'graph') ? {}
+    : { hash: state.stub.hash }
+  return orca.plugin.request(name, Object.assign({ workspaceId: state.stub.workspaceId }, subject, input || {}))
+}
+
+/* ---------- diff model ---------- */
+/** Splits a unified diff into hunks of { t: ' ' | '+' | '-' | '\\', text, o, n } with line numbers on each side. */
+function parseDiff(text) {
+  const hunks = []
+  let hunk = null, o = 0, n = 0, b = 0, inBlock = false
+  for (const line of text.split('\n')) {
+    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line)
+    if (m) { hunk = { header: line, lines: [] }; hunks.push(hunk); o = Number(m[1]); n = Number(m[2]); inBlock = false; continue }
+    if (!hunk || line === '' ) continue
+    const t = line[0], body = line.slice(1)
+    // `k` is the line's index inside its hunk, the same index the worker's hunk lines use.
+    const k = hunk.lines.length
+    // `b` numbers each run of changed lines inside the hunk: that run is one "block", what VS Code stages in one click.
+    if (t === '+' || t === '-') { if (!inBlock) { b++; inBlock = true } } else if (t === ' ') inBlock = false
+    if (t === '+') hunk.lines.push({ t, text: body, n: n++, k, b })
+    else if (t === '-') hunk.lines.push({ t, text: body, o: o++, k, b })
+    else if (t === ' ') hunk.lines.push({ t, text: body, o: o++, n: n++, k })
+    else if (t === '\\') hunk.lines.push({ t, text: line, k })
+  }
+  return hunks
+}
+
+/** Wraps the part of two paired lines that differs, so a one-word edit reads as one word. */
+function intraLine(a, b) {
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start++
+  let endA = a.length, endB = b.length
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB-- }
+  const wrap = (s, from, to, cls) => esc(s.slice(0, from)) + (to > from ? `<mark class="${cls}">${esc(s.slice(from, to))}</mark>` : '') + esc(s.slice(to))
+  return { left: wrap(a, start, endA, 'd'), right: wrap(b, start, endB, 'a') }
+}
+
+/** Aligns each run of removals with the run of additions that follows it, as a side-by-side editor does. */
+function splitRows(lines) {
+  const rows = []
+  for (let i = 0; i < lines.length;) {
+    const l = lines[i]
+    if (l.t === ' ') { rows.push({ left: l, right: l }); i++; continue }
+    if (l.t === '\\') { rows.push({ meta: l.text }); i++; continue }
+    const dels = [], adds = []
+    while (i < lines.length && lines[i].t === '-') dels.push(lines[i++])
+    while (i < lines.length && lines[i].t === '+') adds.push(lines[i++])
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++) rows.push({ left: dels[k], right: adds[k] })
+  }
+  return rows
+}
+
+/** Which side of the index a working-tree diff can be edited from, or null when its hunks cannot be matched. */
+function stageControls(i) {
+  const h = state.hunks[i]
+  return state.stub.kind === 'work' && h ? { i, staged: !!state.stub.staged, ids: h.map((x) => x.id) } : null
+}
+
+const ICON = {
+  stage: '<svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>',
+  unstage: '<svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg>',
+  discard: '<svg viewBox="0 0 16 16"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5"/></svg>'
+}
+
+/** The two small buttons VS Code draws in the gutter beside a change block: ➜ reverts it, + stages it (− unstages when staged). */
+function blockButtons(ctl, h, blk, lines) {
+  const base = ` data-i="${ctl.i}" data-h="${h}" data-b="${blk}" data-l="${lines.join(',')}"`
+  if (ctl.staged) return `<span class="blk"><button data-bact="unstage"${base} title="Unstage Block" aria-label="Unstage Block">${ICON.unstage}</button></span>`
+  const ask = state.discardAsk === `${ctl.i}:${h}:${blk}`
+  return `<span class="blk"><button data-bact="discard" class="${ask ? 'sure' : ''}"${base} title="${ask ? 'Click again to revert this block' : 'Revert Block'}" aria-label="Revert Block">${ICON.discard}</button>` +
+    `<button data-bact="stage"${base} title="Stage Block" aria-label="Stage Block">${ICON.stage}</button></span>`
+}
+
+function tableHTML(text, ctl) {
+  const hunks = parseDiff(text)
+  if (!hunks.length) return '<div class="note">No textual changes (binary file, mode change or rename only).</div>'
+  const split = state.mode === 'split'
+  // Explicit column widths: with `table-layout: fixed` the first row sizes the columns, and the first row
+  // here is a full-width hunk header, which would otherwise split the width into four equal parts.
+  const mid = ctl ? '<col class="mid">' : ''
+  const cols = split ? `<col class="no"><col>${mid}<col class="no"><col>` : `${mid}<col class="no"><col class="no"><col>`
+  const span = (split ? 4 : 3) + (ctl ? 1 : 0)
+  let out = `<div class="scroll"><table class="diff ${split ? 'split' : 'inline'} ${ctl ? 'pick' : ''}"><colgroup>${cols}</colgroup>`
+  for (const [h, hunk] of hunks.entries()) {
+    // Rows of a changed line carry where they sit, so a selection can be turned back into hunk lines.
+    const at = (ks) => { const k = ks.filter((x) => x !== undefined); return ctl && k.length ? ` data-i="${ctl.i}" data-h="${h}" data-l="${k.join(',')}"` : '' }
+    out += `<tr class="hunk"><td colspan="${span}">${esc(hunk.header)}</td></tr>`
+    // The first row of each block carries its buttons; the lines of the whole block are what they act on.
+    const seen = new Set()
+    const midCell = (...ls) => {
+      if (!ctl) return ''
+      const first = ls.find((l) => l && l.b && !seen.has(l.b))
+      if (!first) return '<td class="mid"></td>'
+      seen.add(first.b)
+      return `<td class="mid">${blockButtons(ctl, h, first.b, hunk.lines.filter((l) => l.b === first.b).map((l) => l.k))}</td>`
+    }
+    if (split) {
+      for (const row of splitRows(hunk.lines)) {
+        if (row.meta) { out += `<tr class="meta"><td colspan="${span}">${esc(row.meta)}</td></tr>`; continue }
+        const { left, right } = row
+        const paired = left && right && left.t === '-' && right.t === '+'
+        const hl = paired ? intraLine(left.text, right.text) : null
+        const ctx = left && left.t === ' '
+        out += `<tr${at([left && left.t === '-' ? left.k : undefined, right && right.t === '+' ? right.k : undefined])}>` +
+          `<td class="no ${ctx ? '' : left ? 'del' : 'empty'}">${left ? left.o : ''}</td>` +
+          `<td class="code ${ctx ? '' : left ? 'del' : 'empty'}">${left ? (hl ? hl.left : esc(left.text)) : ''}</td>` + midCell(left && left.t === '-' ? left : null, right && right.t === '+' ? right : null) +
+          `<td class="no ${ctx ? '' : right ? 'add' : 'empty'}">${right ? right.n : ''}</td>` +
+          `<td class="code ${ctx ? '' : right ? 'add' : 'empty'}">${right ? (hl ? hl.right : esc(right.text)) : ''}</td></tr>`
+      }
+    } else {
+      for (const l of hunk.lines) {
+        if (l.t === '\\') { out += `<tr class="meta"><td colspan="${span}">${esc(l.text)}</td></tr>`; continue }
+        const cls = l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''
+        out += `<tr${at([l.t === ' ' ? undefined : l.k])}>${midCell(l.t === ' ' ? null : l)}<td class="no ${cls}">${l.o ?? ''}</td><td class="no ${cls}">${l.n ?? ''}</td><td class="code ${cls}">${esc(l.text)}</td></tr>`
+      }
+    }
+  }
+  return out + '</table></div>'
+}
+
+/* ---------- page ---------- */
+function fileHTML(file, i) {
+  const open = !!state.open[i]
+  const d = state.diffs[i]
+  let body = ''
+  if (open) {
+    if (!d || d === 'loading') body = '<div class="note">Loading diff…</div>'
+    else if (d.error) body = `<div class="note err">${esc(d.error)}</div>`
+    else body = tableHTML(d.text, stageControls(i)) + (d.truncated ? '<div class="note">Diff truncated.</div>' : '')
+  }
+  const color = LETTER_COLOR[file.status] || 'inherit'
+  const renamed = file.oldPath ? `${esc(file.oldPath)} → ` : ''
+  return `<section class="file ${open ? '' : 'collapsed'}" id="f${i}"><div class="file-h" data-i="${i}">${chevron}` +
+    `<span class="st" style="color:${color}">${esc(file.status)}</span><span class="path" title="${esc(file.path)}">${renamed}${esc(file.path)}</span>` +
+    (file.added === undefined ? '' : `<span class="stat-add">+${file.added}</span>`) +
+    (file.removed === undefined ? '' : `<span class="stat-del">−${file.removed}</span>`) +
+    `</div><div class="file-body">${body}</div></section>`
+}
+
+function commitHeaderHTML() {
+  const info = state.info
+  const body = info.message.split('\n').slice(1).join('\n').trim()
+  const when = info.timestamp ? dateFmt.format(new Date(info.timestamp * 1000)) : ''
+  if (info.work) {
+    return `<header><h1 class="subject">${esc(info.subject)}</h1><div class="meta"><span>${esc(info.label)}</span><span class="dim">${esc(info.dir)}</span><span class="grow"></span><button class="btn" data-act="refresh">Refresh</button></div></header>`
+  }
+  return `<header><h1 class="subject">${esc(info.subject)}</h1>` +
+    `<div class="meta"><span>${esc(info.author)}</span><span>${esc(when)}</span><span class="hash">${esc(info.short)}</span>` +
+    (info.parents.length > 1 ? `<span>merge of ${info.parents.map((p) => `<span class="hash">${esc(p.slice(0, 7))}</span>`).join(' + ')}</span>` : '') + `</div>` +
+    (body ? `<pre class="body">${esc(body)}</pre>` : '') + `</header>`
+}
+
+/* ---------- Markdown (GitHub flavour, the useful part) ---------- */
+/**
+ * Everything is escaped before any tag is added, and only tags built here ever reach the page, so a hostile
+ * description cannot inject markup. Links are https only and open through the worker; images are not loaded
+ * (the sandbox blocks remote pictures) and show as links.
+ */
+const linkHTML = (url, text) => `<a class="md-link" href="#" data-href="${url}">${text}</a>`
+function mdInline(src) {
+  const codes = []
+  let t = src.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000' })
+  t = esc(t)
+  t = t.replace(/!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)/g, (_, alt, url) => linkHTML(url, alt || 'image'))
+  t = t.replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, (_, text, url) => linkHTML(url, text))
+  t = t.replace(/(^|[\s(])(https:\/\/[^\s<)]+)/g, (_, pre, url) => pre + linkHTML(url, url))
+  t = t.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^\w])__([^_\n]+)__(?=$|[^\w])/g, '$1<strong>$2</strong>')
+  t = t.replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?=$|[^*\w])/g, '$1<em>$2</em>').replace(/(^|[^\w])_([^_\s][^_\n]*?)_(?=$|[^\w])/g, '$1<em>$2</em>')
+  t = t.replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+  t = t.replace(/(^|[\s(])@([A-Za-z0-9][A-Za-z0-9-]*)/g, '$1<span class="mention">@$2</span>')
+  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[Number(i)])}</code>`)
+}
+
+function mdBlocks(src) {
+  const lines = src.replace(/\r\n?/g, '\n').split('\n')
+  const out = []
+  const isBlockStart = (l) => /^(#{1,6}\s|```|>|\s*([-*+]|\d+[.)])\s+|\s*([-*_])(\s*\3){2,}\s*$)/.test(l)
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i]
+    if (!line.trim()) { i++; continue }
+    const fence = /^\s*(```+|~~~+)/.exec(line)
+    if (fence) {
+      const code = []
+      for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) code.push(lines[i])
+      i++
+      out.push(`<pre class="md-code"><code>${esc(code.join('\n'))}</code></pre>`)
+      continue
+    }
+    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
+    if (h) { out.push(`<h${h[1].length} class="md-h">${mdInline(h[2])}</h${h[1].length}>`); i++; continue }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push('<hr>'); i++; continue }
+    if (/^>/.test(line)) {
+      const quote = []
+      for (; i < lines.length && /^>/.test(lines[i]); i++) quote.push(lines[i].replace(/^>\s?/, ''))
+      out.push(`<blockquote>${mdBlocks(quote.join('\n'))}</blockquote>`)
+      continue
+    }
+    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1])) {
+      const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+      const head = cells(line)
+      i += 2
+      let rows = ''
+      for (; i < lines.length && lines[i].includes('|') && lines[i].trim(); i++) rows += '<tr>' + cells(lines[i]).map((c) => `<td>${mdInline(c)}</td>`).join('') + '</tr>'
+      out.push(`<table class="md-table"><thead><tr>${head.map((c) => `<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`)
+      continue
+    }
+    const li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line)
+    if (li) {
+      const items = []
+      for (; i < lines.length; i++) {
+        const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i])
+        if (m) items.push({ depth: Math.floor(m[1].replace(/\t/g, '  ').length / 2), ordered: /\d/.test(m[2]), text: m[3] })
+        else if (/^\s+\S/.test(lines[i]) && items.length && !isBlockStart(lines[i])) items[items.length - 1].text += ' ' + lines[i].trim()
+        else break
+      }
+      let html = '', stack = []
+      const close = (to) => { while (stack.length > to) html += `</li></${stack.pop()}>` }
+      for (const it of items) {
+        const tag = it.ordered ? 'ol' : 'ul'
+        if (it.depth + 1 > stack.length) { while (stack.length < it.depth + 1) { html += `<${tag}>`; stack.push(tag) }; html += '<li>' }
+        else { close(it.depth + 1); html += '</li><li>' }
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(it.text)
+        html += task ? `<span class="task">${task[1] === ' ' ? '☐' : '☑'}</span> ${mdInline(task[2])}` : mdInline(it.text)
+      }
+      close(0)
+      out.push(html)
+      continue
+    }
+    const para = []
+    for (; i < lines.length && lines[i].trim() && (!para.length || !isBlockStart(lines[i])); i++) para.push(lines[i])
+    out.push(`<p>${para.map(mdInline).join('<br>')}</p>`)
+  }
+  return out.join('')
+}
+
+function md(src) {
+  const cleaned = String(src || '')
+    .replace(/<!--[\s\S]*?-->/g, '') // pull request templates are full of these
+    .replace(/<summary>([\s\S]*?)<\/summary>/gi, '**$1**\n').replace(/<\/?details[^>]*>/gi, '').replace(/<br\s*\/?>/gi, '\n')
+  return `<div class="md">${mdBlocks(cleaned)}</div>`
+}
+
+/* ---------- pull request page ---------- */
+const REACTIONS = { THUMBS_UP: '👍', THUMBS_DOWN: '👎', LAUGH: '😄', HOORAY: '🎉', CONFUSED: '😕', HEART: '❤️', ROCKET: '🚀', EYES: '👀' }
+const REVIEW_WORDS = { APPROVED: ['approved these changes', 'ok', '✓'], CHANGES_REQUESTED: ['requested changes', 'bad', '✗'], COMMENTED: ['reviewed', '', '●'], DISMISSED: ['review dismissed', '', '●'] }
+
+function ago(iso) {
+  const t = Date.parse(iso)
+  if (!t) return ''
+  const s = Math.max(0, (Date.now() - t) / 1000)
+  const unit = [[60, 'second'], [60, 'minute'], [24, 'hour'], [30, 'day'], [12, 'month'], [Infinity, 'year']]
+  let n = s, i = 0
+  while (i < unit.length - 1 && n >= unit[i][0]) { n /= unit[i][0]; i++ }
+  n = Math.floor(n)
+  if (i === 0) return 'just now'
+  return `${n} ${unit[i][1]}${n === 1 ? '' : 's'} ago`
+}
+const when = (iso) => `<span class="when" title="${esc(iso ? dateFmt.format(new Date(iso)) : '')}">${esc(ago(iso))}</span>`
+
+function avatar(login) {
+  const photo = state.photos[login]
+  if (photo) return `<img class="av" src="${esc(photo)}" alt="">`
+  let h = 0
+  for (const c of String(login)) h = (h * 31 + c.charCodeAt(0)) % 360
+  return `<span class="av ini" style="background:hsl(${h} 45% 40%)">${esc(String(login || '?')[0] || '?').toUpperCase()}</span>`
+}
+const who = (login) => `${avatar(login)}<b class="login">${esc(login)}</b>`
+const reactionsHTML = (list) => list && list.length ? `<div class="reacts">${list.map((r) => `<span class="react">${REACTIONS[r.content] || '•'} ${r.count}</span>`).join('')}</div>` : ''
+
+/** Each reviewer's latest verdict; a later plain comment does not undo an earlier approval. */
+function latestReviews(reviews) {
+  const latest = new Map()
+  for (const r of reviews) if (r.state !== 'COMMENTED' || !latest.has(r.author)) latest.set(r.author, r)
+  return [...latest.values()]
+}
+
+function checkCounts() {
+  const counts = { good: 0, bad: 0, wait: 0, failing: [] }
+  for (const c of state.pr.checks) {
+    if (/^(failure|cancelled|timed_out|action_required|startup_failure|error)$/.test(c.state)) { counts.bad++; counts.failing.push(c.name) }
+    else if (/^(pending|expected|queued|in_progress|waiting|requested|)$/.test(c.state)) counts.wait++
+    else counts.good++
+  }
+  return counts
+}
+
+function canEdit() { const t = state.tl; return !!t && (t.canWrite || t.author === t.viewer) }
+
+function propsHTML() {
+  const d = state.pr, tl = state.tl
+  const edit = (kind) => tl && tl.canWrite ? `<button class="pencil" data-pick="${kind}" title="Edit">${pencilIcon}</button>` : ''
+  const reviewers = [
+    ...latestReviews(d.reviews).filter((r) => r.state !== 'DISMISSED').map((r) => { const w = REVIEW_WORDS[r.state] || ['', '', '']; return `<span class="person">${who(r.author)} <span class="rv ${w[1]}">${w[2]}</span></span>` }),
+    ...d.reviewers.filter(Boolean).map((r) => `<span class="person">${who(r)} <span class="dim">waiting</span></span>`)
+  ]
+  const labels = d.labels.map((l) => `<span class="chip">${esc(l)}</span>`).join('') || '<span class="dim">None</span>'
+  const c = checkCounts()
+  const checks = d.checks.length
+    ? `<span class="chip ${c.bad ? 'bad' : c.wait ? 'wait' : 'ok'}" title="${esc(d.checks.map((x) => x.name + ': ' + (x.state || 'pending')).join('\n'))}">` +
+      [c.good ? c.good + ' passed' : '', c.bad ? c.bad + ' failed (' + c.failing.slice(0, 3).map(esc).join(', ') + (c.failing.length > 3 ? '…' : '') + ')' : '', c.wait ? c.wait + ' running' : ''].filter(Boolean).join(', ') + '</span>'
+    : '<span class="dim">None</span>'
+  const row = (k, v, pencil) => `<div class="k">${k}</div><div class="v">${v}</div><div class="e">${pencil || ''}</div>`
+  return `<div class="props">` +
+    row('Reviewers', reviewers.join('') || '<span class="dim">None waiting</span>', edit('reviewers')) +
+    row('Labels', labels, edit('labels')) +
+    row('Assignees', tl && tl.assignees.length ? tl.assignees.map((a) => `<span class="person">${who(a)}</span>`).join('') : '<span class="dim">No one</span>', edit('assignees')) +
+    row('Milestone', tl && tl.milestone ? esc(tl.milestone) : '<span class="dim">None</span>', edit('milestone')) +
+    row('Checks', checks, '') + `</div>` + pickerHTML()
+}
+
+const ICONS = {
+  commit: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M1.5 8H5M11 8h3.5"/></svg>',
+  merge: '<svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="8" r="1.6"/><path d="M4 5.1v5.8M5.4 4.3C9 4.6 12 5.5 12 6.4"/></svg>',
+  draft: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2.2 2"/></svg>',
+  closed: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M4.4 11.6l7.2-7.2"/></svg>',
+  dot: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>',
+  open: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.8" fill="currentColor"/></svg>',
+  copy: '<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M3 10.5V3.8a1 1 0 0 1 1-1h6.7"/></svg>'
+}
+const pencilIcon = '<svg viewBox="0 0 16 16"><path d="M11 2.5l2.5 2.5L5 13.5 2 14l.5-3z"/></svg>'
+
+function pickerHTML() {
+  const pk = state.picker
+  if (!pk) return ''
+  const m = state.meta
+  if (!m) return '<div class="picker"><div class="dim">Loading…</div></div>'
+  const d = state.pr, tl = state.tl
+  let options = [], selected
+  if (pk === 'labels') { options = m.labels.map((l) => ({ id: l.name, label: l.name, color: l.color })); selected = new Set(d.labels) }
+  else if (pk === 'assignees') { options = m.users.map((u) => ({ id: u, label: u })); selected = new Set(tl.assignees) }
+  else if (pk === 'reviewers') { options = m.users.filter((u) => u !== d.pr.author).map((u) => ({ id: u, label: u })); selected = new Set(d.reviewers) }
+  else { options = [{ id: '', label: 'No milestone' }, ...m.milestones.map((t) => ({ id: t, label: t }))]; selected = new Set([tl.milestone || '']) }
+  const title = { labels: 'Apply labels', assignees: 'Assign up to 10 people', reviewers: 'Request up to 15 reviewers', milestone: 'Set milestone' }[pk]
+  return `<div class="picker"><div class="picker-h"><b>${title}</b><button class="btn" data-pickclose>Done</button></div>` +
+    `<input id="pickfilter" placeholder="Filter" autocomplete="off">` +
+    `<div class="opts">${options.length ? options.map((o) => `<button class="opt" data-opt="${esc(o.id)}" data-text="${esc(o.label.toLowerCase())}"><span class="tick">${selected.has(o.id) ? '✓' : ''}</span>` +
+      (o.color ? `<span class="dot" style="background:#${esc(o.color)}"></span>` : '') + `<span>${esc(o.label)}</span></button>`).join('') : '<div class="dim">Nothing to choose from.</div>'}</div></div>`
+}
+
+function commentCard(author, at, bodyMd, extra = '', headExtra = '') {
+  return `<div class="card"><div class="card-h">${who(author)} <span class="dim">${headExtra}</span> ${when(at)}</div><div class="card-b">${bodyMd}</div>${extra}</div>`
+}
+
+function eventHTML(e) {
+  if (e.kind === 'commit') {
+    return `<div class="row commit open" data-act="openCommit" data-hash="${esc(e.oid || '')}" title="Open this commit's changes"><span class="ic">${ICONS.commit}</span>${avatar(e.author)}<span class="grow subj" title="${esc(e.subject)}">${esc(e.subject)}</span><span class="hash">${esc(e.short)}</span>${when(e.at)}</div>`
+  }
+  if (e.kind === 'comment') return commentCard(e.author, e.at, e.body.trim() ? md(e.body) : '<div class="dim">No content.</div>', reactionsHTML(e.reactions), 'commented')
+  if (e.kind === 'review') {
+    const w = REVIEW_WORDS[e.state] || [String(e.state).toLowerCase(), '', '●']
+    const inline = (e.comments || []).map((c) => `<div class="inline-c"><div class="hash">${esc(c.path)}${c.line ? ':' + c.line : ''}</div>${md(c.body)}</div>`).join('')
+    return `<div class="card review ${w[1]}"><div class="card-h">${who(e.author)} <span class="rv ${w[1]}">${w[2]}</span> <span class="dim">${esc(w[0])}</span> ${when(e.at)}</div>` +
+      (e.body.trim() ? `<div class="card-b">${md(e.body)}</div>` : '') + inline + reactionsHTML(e.reactions) + `</div>`
+  }
+  const icon = /^merged/.test(e.text) ? ICONS.merge : /^closed/.test(e.text) ? ICONS.closed : /as draft/.test(e.text) ? ICONS.draft : ICONS.dot
+  // Revert sits on the merge row, as it does on GitHub's own page.
+  const revert = /^merged/.test(e.text) && state.pr.pr.state === 'MERGED' && state.tl.canWrite
+    ? `<button class="btn" data-act="${state.revertConfirm ? 'revert' : 'revertAsk'}"${state.busy ? ' disabled' : ''}>${state.revertConfirm ? 'Confirm revert' : 'Revert'}</button>${state.revertConfirm ? '<button class="btn" data-act="revertCancel">Cancel</button>' : ''}`
+    : ''
+  return `<div class="row ev"><span class="ic">${icon}</span>${avatar(e.author)}<span class="grow"><b class="login">${esc(e.author)}</b> ${esc(e.text)}</span>${revert}${when(e.at)}</div>`
+}
+
+function actionBoxHTML() {
+  const d = state.pr, p = d.pr, tl = state.tl
+  if (!tl) return ''
+  const draft = state.draft
+  const busy = state.busy ? ' disabled' : ''
+  let box = ''
+  if (p.state === 'OPEN') {
+    const c = checkCounts()
+    const ms = d.mergeState || 'UNKNOWN'
+    const names = { merge: 'Create Merge Commit', squash: 'Squash and Merge', rebase: 'Rebase and Merge' }
+    const methods = tl.methods.length ? tl.methods : ['merge']
+    const method = methods.includes(state.mergeMethod) ? state.mergeMethod : methods[0]
+    const mode = state.mergeConfirm // '' | 'merge' | 'auto' | 'admin'
+    const line = (cls, text, more) => `<div class="mb-line ${cls}"><b>${text}</b>${more ? ` <span class="dim">${more}</span>` : ''}</div>`
+    const checksNote = d.checks.length ? `${c.good} passed${c.bad ? ', ' + c.bad + ' failed' : ''}${c.wait ? ', ' + c.wait + ' running' : ''}` : ''
+    let status = ''
+    // What GitHub says about this pull request's mergeability decides which buttons make sense.
+    if (p.draft) {
+      status = line('', 'This pull request is still a draft.', 'Mark it ready for review when it is done.') +
+        (canEdit() ? `<div class="mb-actions"><button class="btn primary" data-act="ready"${busy}>Ready for review</button></div>` : '')
+    } else if (d.mergeable === 'conflicts' || ms === 'DIRTY') {
+      status = line('bad', 'This branch has conflicts that must be resolved.', 'Resolve them locally or on GitHub, then merge.')
+    } else {
+      const text = ms === 'BEHIND' ? 'This branch is out-of-date with the base branch'
+        : ms === 'BLOCKED' ? 'Merging is blocked'
+        : ms === 'UNSTABLE' || c.bad ? 'Some checks were not successful'
+        : c.wait ? 'Checks are still running'
+        : p.review === 'CHANGES_REQUESTED' ? 'Changes were requested'
+        : 'This branch has no conflicts with the base branch'
+      const why = ms === 'BLOCKED' ? 'Required reviews or checks have not passed yet.' : checksNote
+      status = line(ms === 'BLOCKED' || ms === 'UNSTABLE' || c.bad ? 'bad' : '', text, why)
+      if (d.autoMerge) status += `<div class="mb-line"><span>Auto-merge is on: this merges by itself once the requirements pass.</span> ${tl.canWrite ? `<button class="btn" data-act="autoOff"${busy}>Disable auto-merge</button>` : ''}</div>`
+      if (!tl.canWrite) status += '<div class="dim">Merging needs write access to the repository.</div>'
+      else {
+        const blocked = ms === 'BLOCKED'
+        const controls = `<select id="mergeMethod"${busy}>${methods.map((m) => `<option value="${m}"${m === method ? ' selected' : ''}>${names[m]}</option>`).join('')}</select>` +
+          `<label class="chk"><input type="checkbox" id="deleteBranch"${state.deleteBranch ?? tl.deleteBranchOnMerge ? ' checked' : ''}> Delete branch</label>`
+        const confirm = (m, label) => mode === m
+          ? `<button class="btn primary" data-act="merge" data-mode="${m}"${busy}>Confirm: ${esc(label.toLowerCase())}</button><button class="btn" data-act="mergeCancel">Cancel</button>`
+          : `<button class="btn ${m === 'merge' ? 'primary' : ''}" data-act="mergeAsk" data-mode="${m}"${busy}>${esc(label)}</button>`
+        let row = ''
+        if (ms === 'BEHIND') row += `<button class="btn" data-act="updateBranch"${busy}>Update branch</button>`
+        if (!blocked) row += `<span class="using">using method</span>` + controls + confirm('merge', 'Merge Pull Request')
+        else row += controls + (d.autoMerge ? '' : confirm('auto', 'Enable auto-merge')) + (tl.permission === 'ADMIN' ? confirm('admin', 'Merge without waiting for requirements') : '')
+        if (ms === 'UNSTABLE' || c.wait) row += d.autoMerge ? '' : confirm('auto', 'Merge when checks pass')
+        status += `<div class="mb-actions">${row}</div>`
+      }
+    }
+    box += `<div class="mergebox">${status}</div>`
+  } else if (p.state === 'MERGED') {
+    const gone = tl.headGone || state.branchDeleted
+    box += `<div class="mergebox"><div class="mb-row"><span>Pull request successfully merged.</span>` +
+      (tl.canWrite && !gone
+        ? (state.deleteConfirm
+          ? `<button class="btn primary" data-act="deleteBranch"${busy}>Confirm: delete ${esc(p.head)}</button><button class="btn" data-act="deleteCancel">Cancel</button>`
+          : `<button class="btn primary" data-act="deleteAsk"${busy}>Delete Branch…</button>`)
+        : gone ? '<span class="dim">The branch has been deleted.</span>' : '') + `</div></div>`
+  } else {
+    box += `<div class="mergebox"><div class="mb-line"><b>This pull request is closed.</b></div>${canEdit() ? `<button class="btn" data-act="reopen"${busy}>Reopen pull request</button>` : ''}</div>`
+  }
+  // A review: GitHub does not let anyone approve or ask for changes on their own pull request.
+  if (p.state === 'OPEN') {
+    const own = tl.author === tl.viewer
+    const ev = own ? 'comment' : draft.reviewEvent
+    box += state.reviewOpen
+      ? `<div class="review-box"><div class="rb-h"><b>Review changes</b><button class="btn" data-act="reviewToggle">Cancel</button></div>` +
+        `<textarea data-draft="review" placeholder="Leave a review comment (Markdown)">${esc(draft.review)}</textarea>` +
+        `<div class="rb-opts">` + [['comment', 'Comment', 'Submit general feedback without explicit approval.'], ['approve', 'Approve', 'Submit feedback and approve merging these changes.'], ['request-changes', 'Request changes', 'Submit feedback that must be addressed before merging.']]
+          .filter(([v]) => !own || v === 'comment').map(([v, t, h]) => `<label class="radio"><input type="radio" name="rev" value="${v}"${ev === v ? ' checked' : ''}><span><b>${t}</b><br><span class="dim">${h}</span></span></label>`).join('') +
+        `</div><div class="rb-f"><button class="btn primary" data-act="review"${busy}>Submit review</button></div></div>`
+      : ''
+  }
+  const canComment = draft.comment.trim()
+  box += `<div class="composer"><textarea data-draft="comment" placeholder="Leave a comment (Markdown)">${esc(draft.comment)}</textarea>` +
+    `<div class="comp-f">` + (p.state === 'OPEN' && !state.reviewOpen ? `<button class="btn" data-act="reviewToggle">Review changes</button>` : '') +
+    (p.state === 'OPEN' && !p.draft && canEdit() ? `<button class="btn" data-act="draft"${busy}>Convert to draft</button>` : '') +
+    (p.state === 'OPEN' && canEdit() ? `<button class="btn" data-act="close"${busy}>Close pull request</button>` : '') +
+    `<span class="grow"></span><button class="btn primary" id="commentBtn" data-act="comment"${canComment && !state.busy ? '' : ' disabled'}>Comment</button></div></div>`
+  return box
+}
+
+function conversationHTML() {
+  const d = state.pr, tl = state.tl
+  if (!tl) return state.tlError ? `<div class="note err">${esc(state.tlError)}</div>` : '<div class="note">Loading conversation…</div>'
+  const descEdit = state.edit === 'body'
+  const description = descEdit
+    ? `<textarea data-draft="body" class="tall">${esc(state.draft.body)}</textarea><div class="comp-f"><span class="grow"></span><button class="btn" data-act="editCancel">Cancel</button><button class="btn primary" data-act="saveBody"${state.busy ? ' disabled' : ''}>Save</button></div>`
+    : (d.body.trim() ? md(d.body) : '<div class="dim">No description provided.</div>')
+  const card = `<div class="card"><div class="card-h">${who(tl.author)} <span class="dim">opened</span> ${when(tl.createdAt)}<span class="grow"></span>` +
+    (!descEdit && canEdit() ? `<button class="pencil" data-act="editBody" title="Edit">${pencilIcon}</button>` : '') + `</div><div class="card-b">${description}</div>${descEdit ? '' : reactionsHTML(tl.reactions)}</div>`
+  return card + `<div class="timeline conv">${tl.events.map(eventHTML).join('')}</div>` +
+    (tl.truncated ? '<div class="note">This pull request has more than 100 events; the rest are on GitHub.</div>' : '') + actionBoxHTML()
+}
+
+function commitsHTML() {
+  const list = state.pr.commits
+  if (!list.length) return '<div class="note">No commits.</div>'
+  return `<div class="timeline">${list.map((c) => `<div class="row commit open" data-act="openCommit" data-hash="${esc(c.oid || '')}" title="Open this commit's changes"><span class="ic">${ICONS.commit}</span>${avatar(c.author)}<span class="grow subj" title="${esc(c.subject)}">${esc(c.subject)}</span><span class="hash">${esc(c.short)}</span>${when(c.date)}</div>`).join('')}</div>`
+}
+
+function filesHTML() {
+  const added = state.files.reduce((n, f) => n + (f.added || 0), 0)
+  const removed = state.files.reduce((n, f) => n + (f.removed || 0), 0)
+  return `<div class="bar"><span class="sum">${state.files.length} file${state.files.length === 1 ? '' : 's'} changed ` +
+    `<span class="stat-add">+${added}</span> <span class="stat-del">−${removed}</span></span>` +
+    `<label class="chk"><input type="checkbox" id="expandAll"${state.files.length && state.files.every((_, i) => state.open[i]) ? ' checked' : ''}> Expand all</label>` +
+    `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">Split</button>` +
+    `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">Inline</button></span></div>` +
+    (state.files.length ? state.files.map(fileHTML).join('') : '<div class="note">No file changes in this pull request.</div>')
+}
+
+function prPageHTML() {
+  const d = state.pr, p = d.pr
+  const label = p.state === 'MERGED' ? 'Merged' : p.state === 'CLOSED' ? 'Closed' : p.draft ? 'Draft' : 'Open'
+  const titleEdit = state.edit === 'title'
+  const tabs = [['conv', 'Conversation', state.tl ? state.tl.events.filter((e) => e.kind === 'comment' || e.kind === 'review').length : ''], ['commits', 'Commits', d.commits.length], ['files', 'Files changed', d.files.length]]
+  return `<header><div class="titlerow">` +
+    (titleEdit
+      ? `<input id="titleInput" class="titleinput" value="${esc(state.draft.title)}" maxlength="256"><button class="btn primary" data-act="saveTitle"${state.busy ? ' disabled' : ''}>Save</button><button class="btn" data-act="editCancel">Cancel</button>`
+      : `<h1 class="subject">${esc(p.title)}</h1><button class="pencil" data-act="copyLink" title="Copy link">${ICONS.copy}</button>` + (canEdit() ? `<button class="pencil" data-act="editTitle" title="Edit">${pencilIcon}</button>` : '')) +
+    `</div>` +
+    // Orca's own pull request header: a coloured state with its icon, then "#N · author opened … · N comments".
+    `<div class="stline"><span class="stat ${label.toLowerCase()}">${ICONS[label === 'Merged' ? 'merge' : label === 'Closed' ? 'closed' : label === 'Draft' ? 'draft' : 'open']}${label}</span>` +
+    `<span class="meta-line"><span>#${p.number}</span><span>·</span><span class="person">${who(p.author)}</span><span>opened ${esc(state.tl ? ago(state.tl.createdAt) : ago(d.createdAt))} · ${state.tl ? state.tl.events.filter((e) => e.kind === 'comment').length : d.comments.length} comment${(state.tl ? state.tl.events.filter((e) => e.kind === 'comment').length : d.comments.length) === 1 ? '' : 's'}</span></span></div>` +
+    `<div class="meta"><span class="branches"><code>${esc(p.base)}</code> ← <code>${esc(p.head)}</code></span>` +
+    (d.mergeable === 'conflicts' ? '<span class="chip bad">Has merge conflicts</span>' : '') +
+    `<span class="grow"></span>${p.state === 'OPEN' ? `<button class="btn" data-act="checkout"${state.busy ? ' disabled' : ''}>Checkout</button>` : ''}<button class="btn" data-act="browser">Open on GitHub</button><button class="btn" data-act="refresh">Refresh</button></div>` +
+    (state.notice ? `<div class="notice ${state.notice.error ? 'err' : ''}">${esc(state.notice.text)}</div>` : '') +
+    propsHTML() + `</header>` +
+    `<nav class="tabs">${tabs.map(([k, t, n]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}">${t}${n !== '' ? ` <span class="cnt">${n}</span>` : ''}</button>`).join('')}</nav>` +
+    `<div class="tabbody">${state.tab === 'conv' ? conversationHTML() : state.tab === 'commits' ? commitsHTML() : filesHTML()}</div>`
+}
+
+/** A small floating notification, like Orca's own: it lives outside the page, so a re-render never removes it. */
+function toast(text, bad) {
+  const el = document.createElement('div')
+  el.className = 'toast' + (bad ? ' bad' : '')
+  el.setAttribute('role', 'status')
+  el.innerHTML = `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.5 8.2l1.8 1.8 3.2-3.6"/></svg><span>${esc(text)}</span>`
+  document.body.appendChild(el)
+  requestAnimationFrame(() => el.classList.add('on'))
+  setTimeout(() => { el.classList.remove('on'); setTimeout(() => el.remove(), 250) }, 2600)
+}
+
+/* ---------- Git Atlas: File Blame & File History renderer ---------- */
+function blamePageHTML() {
+  const revLabel = state.blameRev === 'HEAD' ? 'HEAD' : state.blameRev === 'WORKING' ? tr('Uncommitted') : state.blameRev.slice(0, 7)
+  let h = `<div class="atlas-bar">` +
+    `<span class="path-title" title="${esc(state.blamePath)}">${esc(state.blamePath)}</span>` +
+    `<span class="chip">${esc(revLabel)}</span>` +
+    (state.blameRev !== 'HEAD' ? `<button class="btn" data-act="blameHead">${esc(tr('Back to HEAD'))}</button>` : '') +
+    `<span class="seg"><button data-act="blameTab" data-tab="blame" class="${state.blameTab === 'blame' ? 'on' : ''}">${esc(tr('Line Blame'))}</button>` +
+    `<button data-act="blameTab" data-tab="history" class="${state.blameTab === 'history' ? 'on' : ''}">${esc(tr('File History'))}${state.fileHistory ? ` (${state.fileHistory.length})` : ''}</button></span>` +
+    (state.blameTab === 'blame' ? `<input class="search" id="blameFilter" value="${esc(state.blameFilter)}" placeholder="${esc(tr('Filter lines or author…'))}" />` : '') +
+    `<span class="grow"></span>` +
+    `<button class="btn" data-act="blameOpenSource">${esc(tr('Open File'))}</button>` +
+    `</div>`
+
+  if (state.blameTab === 'history') {
+    if (!state.fileHistory) return h + `<div class="note">${esc(tr('Loading…'))}</div>`
+    if (!state.fileHistory.length) return h + `<div class="note">${esc(tr('No commits found for this file.'))}</div>`
+    h += '<div class="fh-list">'
+    for (const item of state.fileHistory) {
+      const open = !!state.fhExpanded[item.hash]
+      const diff = state.fhDiffs[item.hash]
+      const stats = (item.added !== undefined || item.removed !== undefined)
+        ? `<span class="stat-add">+${item.added || 0}</span> <span class="stat-del">−${item.removed || 0}</span>` : ''
+      h += `<div class="fh-item"><div class="fh-head" data-act="fhToggle" data-hash="${esc(item.hash)}" data-path="${esc(item.path)}">` +
+        `${chevron}<span class="hash">${esc(item.short)}</span><span class="fh-sub" title="${esc(item.subject)}">${esc(item.subject)}</span>` +
+        `${stats}<span class="fh-meta">${esc(item.author)} · ${esc(relTime(item.timestamp))}</span>` +
+        `<button class="btn" data-act="fhBlame" data-hash="${esc(item.hash)}" data-path="${esc(item.path)}">${esc(tr('Blame here'))}</button>` +
+        `<button class="btn" data-act="fhOpenCommit" data-hash="${esc(item.hash)}" data-path="${esc(item.path)}">${esc(tr('Open Commit'))}</button></div>`
+      if (open) {
+        if (!diff || diff === 'loading') h += `<div class="note">${esc(tr('Loading…'))}</div>`
+        else if (diff.error) h += `<div class="note err">${esc(diff.error)}</div>`
+        else if (!diff.text || !diff.text.trim()) h += `<div class="note">${esc(tr('No diff for this file.'))}</div>`
+        else h += `<div class="scroll">${diffTableHTML(diff.text, -1)}</div>`
+      }
+      h += '</div>'
+    }
+    return h + '</div>'
+  }
+
+  if (!state.blameData) return h + `<div class="note">${esc(tr('Loading…'))}</div>`
+  const lines = state.blameData.lines || []
+  const selLine = state.blameSelectedLine ? lines.find((l) => l.line === state.blameSelectedLine) : null
+  if (selLine) {
+    h += `<div class="blame-card"><div class="bc-top">` +
+      `<span class="hash">${esc(selLine.short)}</span><span class="bc-sub">${esc(selLine.summary)}</span>` +
+      `<span class="dim">${esc(selLine.author)}${selLine.timestamp ? ' · ' + esc(dateFmt.format(new Date(selLine.timestamp * 1000))) : ''}</span></div>` +
+      `<div class="bc-acts">` +
+      (selLine.previousHash ? `<button class="btn" data-act="blameEarlier" data-hash="${esc(selLine.previousHash)}" data-path="${esc(selLine.previousFilename || state.blamePath)}">◀ ${esc(tr('Earlier change'))}</button>` : '') +
+      (!selLine.uncommitted ? `<button class="btn" data-act="blameOpenCommit" data-hash="${esc(selLine.hash)}">${esc(tr('Open Commit Diff'))}</button>` : '') +
+      (!selLine.uncommitted ? `<button class="btn" data-act="copySha" data-hash="${esc(selLine.hash)}">${esc(tr('Copy SHA'))}</button>` : '') +
+      `</div></div>`
+  } else {
+    h += `<div class="note" style="padding:6px 18px;font-size:12px">${esc(tr('Click any line to inspect its commit and walk earlier changes.'))}</div>`
+  }
+  if (state.blameData.truncated) h += `<div class="note">${esc(tr('Truncated to first 5,000 lines.'))}</div>`
+  const q = state.blameFilter.trim().toLowerCase()
+  let prevHash = ''
+  h += '<table class="blame"><tbody>'
+  for (const l of lines) {
+    if (q && !l.content.toLowerCase().includes(q) && !l.author.toLowerCase().includes(q) && !l.summary.toLowerCase().includes(q) && !l.short.includes(q)) continue
+    const cont = l.hash === prevHash
+    prevHash = l.hash
+    const cls = selLine && l.line === selLine.line ? 'sel' : selLine && l.hash === selLine.hash ? 'same-commit' : ''
+    const who = `${l.author} · ${l.uncommitted ? tr('Uncommitted') : relTime(l.timestamp)}`
+    h += `<tr class="${cls}" data-act="blameSelect" data-line="${l.line}">` +
+      `<td class="heat" style="background:${heatColor(l.heat)}"></td>` +
+      `<td class="gutter ${cont ? 'cont' : ''}" title="${esc(l.short + ' ' + l.summary + ' — ' + l.author)}">${cont ? '·' : esc(who)}</td>` +
+      `<td class="no">${l.line}</td>` +
+      `<td class="code">${esc(l.content || ' ')}</td></tr>`
+  }
+  return h + '</tbody></table>'
+}
+
+/* ---------- Git Atlas: Full-width Commit Graph renderer ---------- */
+const GRAPH_COLORS = ['#4fc1ff', '#c678dd', '#e5c07b', '#98c379', '#e06c75', '#56b6c2', '#d19a66', '#61afef']
+function graphLaneSVG(g) {
+  if (!g) return ''
+  const W = 12, H = 28, mid = H / 2, w = Math.max(1, g.width) * W + 6
+  const x = (c) => c * W + W / 2 + 2
+  const seg = (from, to, color, y0, y1) => {
+    const col = GRAPH_COLORS[color % GRAPH_COLORS.length]
+    const x0 = x(from), x1 = x(to)
+    return from === to
+      ? `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${col}" stroke-width="1.8"/>`
+      : `<path d="M${x0},${y0} C${x0},${(y0 + y1) / 2} ${x1},${(y0 + y1) / 2} ${x1},${y1}" stroke="${col}" stroke-width="1.8" fill="none"/>`
+  }
+  let s = `<svg class="g-lane" style="width:${w}px" viewBox="0 0 ${w} ${H}">`
+  for (const t of g.top || []) s += seg(t.from, t.to, t.color, 0, mid)
+  for (const b of g.bottom || []) s += seg(b.from, b.to, b.color, mid, H)
+  const col = GRAPH_COLORS[(g.color || 0) % GRAPH_COLORS.length]
+  s += `<circle cx="${x(g.lane || 0)}" cy="${mid}" r="3.4" fill="${col}"/></svg>`
+  return s
+}
+
+function graphPageHTML() {
+  const repo = (state.stub && state.stub.repoName) || ''
+  let h = `<div class="graph-shell"><div class="atlas-bar">` +
+    `<span class="path-title">${esc(tr('Commit Graph'))}${repo ? ' · ' + esc(repo) : ''}</span>` +
+    `<input class="search" id="graphQuery" style="width:280px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
+    `<span class="seg"><button data-act="graphScope" data-all="1" class="${state.graphAll ? 'on' : ''}">${esc(tr('All branches'))}</button>` +
+    `<button data-act="graphScope" data-all="0" class="${!state.graphAll ? 'on' : ''}">${esc(tr('Current branch'))}</button></span>` +
+    `<button class="btn" data-act="graphRefresh">${esc(tr('Refresh'))}</button>` +
+    `<span class="grow"></span>` +
+    `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
+    `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span>` +
+    `</div><div class="graph-split"><div class="graph-pane">`
+
+  if (state.graphLoading && !state.graphCommits.length) {
+    h += `<div class="note">${esc(tr('Loading…'))}</div>`
+  } else if (!state.graphCommits.length) {
+    h += `<div class="note">${esc(tr('No commits match this query.'))}</div>`
+  } else {
+    state.graphCommits.forEach((c, idx) => {
+      const sel = state.graphSelected === c.hash ? 'sel' : ''
+      const lane = state.graphLanes[idx] ? graphLaneSVG(state.graphLanes[idx]) : ''
+      const refs = (c.refs || []).slice(0, 3).map((r) => {
+        const name = typeof r === 'string' ? r : r.name
+        const cls = /HEAD/.test(name) ? 'head' : (typeof r === 'object' && r.category === 'remote branches') || name.includes('/') ? 'remote' : ''
+        return `<span class="g-badge ${cls}">${esc(name)}</span>`
+      }).join('')
+      h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}">` +
+        `${lane}${refs ? `<span class="g-badges">${refs}</span>` : ''}` +
+        `<span class="g-sub" title="${esc(c.subject)}">${esc(c.subject)}</span>` +
+        `<span class="g-author">${esc(c.author)}</span>` +
+        `<span class="g-date">${esc(c.date || relTime(c.timestamp))}</span>` +
+        `<span class="g-sha">${esc(c.short)}</span></div>`
+    })
+    if (state.graphHasMore) {
+      h += `<div style="padding:10px 14px"><button class="btn" data-act="graphMore">${esc(tr('Load more commits'))}</button></div>`
+    }
+  }
+  h += `</div><div class="graph-inspector">`
+  if (!state.graphSelected) {
+    h += `<div class="note">${esc(tr('Select a commit to inspect details and files.'))}</div>`
+  } else if (!state.graphInfo) {
+    h += `<div class="note">${esc(tr('Loading…'))}</div>`
+  } else {
+    const info = state.graphInfo
+    h += `<div class="subject" style="font-size:15px">${esc(info.subject)}</div>` +
+      `<div class="meta"><span>${esc(info.author)}</span><span>${info.timestamp ? esc(dateFmt.format(new Date(info.timestamp * 1000))) : ''}</span>` +
+      `<span class="hash">${esc(info.short)}</span>` +
+      `<button class="btn" data-act="copySha" data-hash="${esc(info.hash)}">${esc(tr('Copy SHA'))}</button>` +
+      `<button class="btn" data-act="graphOpenCommitTab" data-hash="${esc(info.hash)}">${esc(tr('Open in Tab'))}</button></div>`
+    const bodyLines = (info.message || '').split('\n').slice(1).join('\n').trim()
+    if (bodyLines) h += `<div class="body">${esc(bodyLines)}</div>`
+    if (info.parents && info.parents.length) {
+      h += `<div class="meta" style="margin-top:6px"><span class="dim">${esc(tr('Parents'))}:</span>` +
+        info.parents.map((p) => `<button class="btn hash" data-act="graphSelect" data-hash="${esc(p)}">${esc(p.slice(0, 7))}</button>`).join('') + `</div>`
+    }
+    h += `<div class="sec" style="margin-top:12px"><div class="sec-h2">${esc(tr('Changed files'))} <span class="cnt">${state.graphFiles.length}</span></div>`
+    for (const f of state.graphFiles) {
+      const selF = state.graphFilePath === f.path ? 'sel' : ''
+      const stats = (f.added !== undefined || f.removed !== undefined)
+        ? `<span class="stat-add">+${f.added || 0}</span> <span class="stat-del">−${f.removed || 0}</span>` : ''
+      h += `<div class="gi-file ${selF}" data-act="graphSelectFile" data-path="${esc(f.path)}">` +
+        `<span class="st" style="color:${LETTER_COLOR[f.status] || 'inherit'}">${esc(f.status)}</span>` +
+        `<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${stats}` +
+        `<button class="btn" data-act="graphFileBlame" data-path="${esc(f.path)}" data-hash="${esc(info.hash)}">Blame</button>` +
+        `<button class="btn" data-act="graphOpenFileTab" data-path="${esc(f.path)}" data-hash="${esc(info.hash)}">${esc(tr('Open in Tab'))}</button></div>`
+    }
+    h += '</div>'
+    if (state.graphFilePath) {
+      h += `<div class="gi-diff"><div class="card-h"><span class="hash">${esc(state.graphFilePath)}</span></div>`
+      const d = state.graphFileDiff
+      if (!d || d === 'loading') h += `<div class="note">${esc(tr('Loading…'))}</div>`
+      else if (d.error) h += `<div class="note err">${esc(d.error)}</div>`
+      else if (!d.text || !d.text.trim()) h += `<div class="note">${esc(tr('No diff for this file.'))}</div>`
+      else h += `<div class="scroll">${diffTableHTML(d.text, -1)}</div>`
+      h += '</div>'
+    }
+  }
+  return h + '</div></div></div>'
+}
+
+/** Lightweight read-only unified diff table used inside File History and Commit Graph inspector. */
+function diffTableHTML(text, fileIndex) {
+  const hunks = parseDiff(text)
+  if (!hunks.length) return `<div class="note">${esc(tr('No diff for this file.'))}</div>`
+  let out = ''
+  if (state.mode === 'split') {
+    out += '<table class="diff split"><colgroup><col class="no"/><col/><col class="no"/><col/></colgroup>'
+    for (const hk of hunks) {
+      out += `<tr class="hunk"><td colspan="4">${esc(hk.header)}</td></tr>`
+      for (const r of splitRows(hk.lines)) {
+        const L = r.left, R = r.right
+        let lHtml = L ? esc(L.text) : '', rHtml = R ? esc(R.text) : ''
+        if (L && R && L.t === '-' && R.t === '+') { const pair = intraLine(L.text, R.text); lHtml = pair.left; rHtml = pair.right }
+        out += `<tr><td class="no ${L && L.t === '-' ? 'del' : ''}">${L && L.o != null ? L.o : ''}</td>` +
+          `<td class="code ${L ? (L.t === '-' ? 'del' : '') : 'empty'}">${lHtml}</td>` +
+          `<td class="no ${R && R.t === '+' ? 'add' : ''}">${R && R.n != null ? R.n : ''}</td>` +
+          `<td class="code ${R ? (R.t === '+' ? 'add' : '') : 'empty'}">${rHtml}</td></tr>`
+      }
+    }
+    return out + '</table>'
+  }
+  out += '<table class="diff inline"><colgroup><col class="no"/><col class="no"/><col/></colgroup>'
+  for (const hk of hunks) {
+    out += `<tr class="hunk"><td colspan="3">${esc(hk.header)}</td></tr>`
+    for (const l of hk.lines) {
+      const cls = l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''
+      out += `<tr><td class="no ${cls}">${l.o != null ? l.o : ''}</td><td class="no ${cls}">${l.n != null ? l.n : ''}</td><td class="code ${cls}">${esc((l.t === ' ' ? ' ' : l.t) + l.text)}</td></tr>`
+    }
+  }
+  return out + '</table>'
+}
+
+function render() {
+  const app = document.getElementById('app')
+  if (state.error) { app.innerHTML = `<div class="note err">${esc(state.error)}</div>`; return }
+  const kind = state.stub && state.stub.kind
+  if (kind === 'blame') { app.innerHTML = blamePageHTML(); return }
+  if (kind === 'graph') { app.innerHTML = graphPageHTML(); return }
+  const isPr = kind === 'pr'
+  if (!(isPr ? state.pr : state.info)) { app.innerHTML = '<div class="skel"><span class="sk" style="width:55%;height:20px"></span><span class="sk" style="width:35%;height:12px"></span><span class="sk" style="width:100%;height:64px;border-radius:10px"></span><span class="sk" style="width:100%;height:120px;border-radius:10px"></span></div>'; return }
+  const scroll = window.scrollY
+  if (isPr) app.innerHTML = prPageHTML()
+  else {
+    const added = state.files.reduce((n, f) => n + (f.added || 0), 0)
+    const removed = state.files.reduce((n, f) => n + (f.removed || 0), 0)
+    app.innerHTML = commitHeaderHTML() +
+      `<div class="bar"><span class="sum">${state.files.length} file${state.files.length === 1 ? '' : 's'} changed ` +
+      `<span class="stat-add">+${added}</span> <span class="stat-del">−${removed}</span></span>` +
+      `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
+      `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span></div>` +
+      (state.files.length ? state.files.map(fileHTML).join('') : '<div class="note">No file changes in this commit.</div>')
+  }
+  window.scrollTo(0, scroll)
+}
+
+async function loadFile(i) {
+  if (state.diffs[i]) return
+  state.diffs[i] = 'loading'
+  const token = state.token
+  try {
+    if (state.stub.kind === 'pr') {
+      // One request for the whole pull request, shared by every file; the worker splits it per path.
+      state.prDiffs = state.prDiffs || request('scm.prDiff')
+      const all = await state.prDiffs
+      state.diffs[i] = { text: all.files[state.files[i].path] || '', truncated: all.truncated }
+    } else if (state.stub.kind === 'work') {
+      const d = await request('scm.diff', { path: state.files[i].path })
+      state.diffs[i] = d
+      // The same hunks, with the ids the worker needs to stage them. An untracked file or a truncated diff has none.
+      state.hunks[i] = null
+      if (!d.truncated) {
+        try {
+          const { hunks } = await request('scm.hunks', { path: state.files[i].path })
+          const shown = parseDiff(d.text).map((x) => x.header)
+          if (hunks.length && hunks.length === shown.length && hunks.every((x, n) => x.header === shown[n])) state.hunks[i] = hunks
+        } catch (e) { /* no line staging for this file */ }
+      }
+      // A working-tree file has no stat list to read, so its letter and counts come from its own diff.
+      const lines = d.text.split('\n')
+      state.files[i].added = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length
+      state.files[i].removed = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length
+      state.files[i].status = /^new file mode/m.test(d.text) || /^--- \/dev\/null/m.test(d.text) ? 'A' : /^deleted file mode/m.test(d.text) ? 'D' : 'M'
+    } else state.diffs[i] = await request(state.stub.kind === 'compare' ? 'scm.compareFileDiff' : state.stub.kind === 'range' ? 'scm.rangeFileDiff' : 'scm.commitFileDiff', { path: state.files[i].path })
+  }
+  catch (e) { state.diffs[i] = { error: (e && e.message) || String(e) } }
+  if (token === state.token) render()
+}
+
+/** Loads the open files a few at a time, so a big commit does not fire a hundred git processes at once. */
+async function loadOpenFiles() {
+  const queue = Object.keys(state.open).filter((i) => state.open[i]).map(Number)
+  const worker = async () => { while (queue.length) await loadFile(queue.shift()) }
+  await Promise.all([worker(), worker(), worker(), worker()])
+}
+
+const errText = (e) => (e && e.message) || String(e)
+
+/** Fetches the PR and its conversation into `state`. The conversation failing (say, a token scope) must not hide the files. */
+async function fetchPr(token) {
+  const [detail, tl] = await Promise.all([
+    request('scm.prDetail'),
+    request('scm.prTimeline').then((t) => ({ t }), (e) => ({ error: errText(e) }))
+  ])
+  if (token !== state.token) return false
+  const signature = (list) => list.map((f) => f.path + ':' + f.additions + ':' + f.deletions).join('|')
+  const changed = !state.pr || signature(state.pr.files) !== signature(detail.files)
+  state.pr = detail
+  state.tl = tl.t || null
+  state.tlError = tl.error ? 'Could not load the conversation: ' + tl.error : null
+  state.files = detail.files.map((f) => ({ path: f.path, status: f.status, added: f.additions, removed: f.deletions }))
+  if (changed) { state.diffs = {}; state.open = {}; state.prDiffs = null; state.filesOpened = false }
+  return true
+}
+
+/** Photos only when the person opted in from the panel; otherwise a colored initial stands in. */
+async function loadPhotos() {
+  try { if ((await orca.storage.get('avatarPhotos')) !== 'yes') return } catch (e) { return }
+  const token = state.token
+  const names = new Set([state.pr.pr.author, ...state.pr.commits.map((c) => c.author), ...state.pr.reviews.map((r) => r.author), ...state.pr.reviewers])
+  if (state.tl) { names.add(state.tl.viewer); state.tl.assignees.forEach((a) => names.add(a)); state.tl.events.forEach((e) => names.add(e.author)) }
+  const todo = [...names].filter((n) => n && !(n in state.photos))
+  if (!todo.length) return
+  try {
+    const { avatars } = await request('scm.prAvatars', { logins: todo })
+    if (token !== state.token) return
+    todo.forEach((n) => { state.photos[n] = avatars[n] || '' })
+    render()
+  } catch (e) { /* initials stay */ }
+}
+
+async function showFiles() {
+  if (state.filesOpened) return
+  state.filesOpened = true
+  // Only the first file opens; the rest wait to be clicked, or opened together with "Expand all".
+  state.files.forEach((_, i) => { state.open[i] = i === 0 })
+  render()
+  await loadOpenFiles()
+}
+
+/** Runs one action against GitHub, then refreshes the page so it shows what GitHub now says. */
+async function act(fn, done) {
+  if (state.busy) return
+  state.busy = true; state.notice = null; render()
+  const token = state.token
+  try {
+    await fn()
+    state.notice = null
+    if (done) toast(done)
+    await fetchPr(token)
+  } catch (e) { state.notice = { error: true, text: errText(e) } }
+  state.busy = false
+  render()
+  loadPhotos()
+}
+
+async function loadBlameAndHistory(token) {
+  const [blame, hist] = await Promise.all([
+    request('scm.fileBlame', { path: state.blamePath, rev: state.blameRev }),
+    request('scm.fileHistory', { path: state.blamePath, limit: 100 }).catch(() => ({ entries: [] }))
+  ])
+  if (token !== state.token) return
+  state.blameData = blame
+  state.fileHistory = hist.entries || []
+  render()
+}
+
+async function loadGraphData(token) {
+  state.graphLoading = true
+  render()
+  try {
+    const q = state.graphQuery.trim()
+    if (q) {
+      const res = await request('scm.searchCommits', { query: q, limit: state.graphLimit })
+      if (token !== state.token) return
+      state.graphCommits = res.items || []
+      state.graphLanes = []
+      state.graphHasMore = !!res.hasMore
+    } else {
+      const res = await request('scm.log', { limit: state.graphLimit, all: state.graphAll })
+      if (token !== state.token) return
+      state.graphCommits = res.commits || []
+      state.graphLanes = res.graph || []
+      state.graphHasMore = state.graphCommits.length >= state.graphLimit
+    }
+    state.graphLoading = false
+    if (state.graphCommits.length && !state.graphCommits.some((c) => c.hash === state.graphSelected)) {
+      await selectGraphCommit(state.graphCommits[0].hash, token)
+      return
+    }
+    render()
+  } catch (e) {
+    state.graphLoading = false
+    if (token === state.token) { state.error = errText(e); render() }
+  }
+}
+
+async function selectGraphCommit(hash, token) {
+  state.graphSelected = hash
+  state.graphInfo = null
+  state.graphFiles = []
+  state.graphFilePath = null
+  state.graphFileDiff = null
+  render()
+  try {
+    const [info, { files }] = await Promise.all([
+      request('scm.commitInfo', { hash }),
+      request('scm.commitFiles', { hash })
+    ])
+    if (token !== state.token || state.graphSelected !== hash) return
+    state.graphInfo = info
+    state.graphFiles = files || []
+    if (state.graphFiles.length) {
+      await selectGraphFile(state.graphFiles[0].path, hash, token)
+      return
+    }
+    render()
+  } catch (e) {
+    if (token === state.token) { toast(errText(e), true); render() }
+  }
+}
+
+async function selectGraphFile(path, hash, token) {
+  state.graphFilePath = path
+  state.graphFileDiff = 'loading'
+  render()
+  try {
+    const d = await request('scm.commitFileDiff', { hash, path })
+    if (token !== state.token || state.graphFilePath !== path || state.graphSelected !== hash) return
+    state.graphFileDiff = d
+    render()
+  } catch (e) {
+    if (token === state.token) { state.graphFileDiff = { error: errText(e) }; render() }
+  }
+}
+
+async function show(stub) {
+  const same = stub.kind === 'pr' && state.stub && state.stub.kind === 'pr' && state.stub.number === stub.number && state.stub.workspaceId === stub.workspaceId && state.pr
+  const token = ++state.token
+  state.stub = stub
+  if (same) { try { await fetchPr(token); render() } catch (e) { state.notice = { error: true, text: errText(e) }; render() } return }
+  Object.assign(state, { info: null, pr: null, prDiffs: null, files: [], diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null }, freshPr(), freshAtlas())
+  render()
+  try {
+    if (stub.kind === 'blame') {
+      state.blamePath = stub.path
+      state.blameRev = stub.rev || 'HEAD'
+      state.blameTab = stub.tab === 'history' ? 'history' : 'blame'
+      await loadBlameAndHistory(token)
+      return
+    }
+    if (stub.kind === 'graph') {
+      state.graphAll = stub.all !== false
+      await loadGraphData(token)
+      return
+    }
+    if (stub.kind === 'pr') {
+      if (!(await fetchPr(token))) return
+      render()
+      loadPhotos()
+      return
+    }
+    const range = stub.kind === 'range', cmp = stub.kind === 'compare', work = stub.kind === 'work'
+    const [info, { files }] = await Promise.all([
+      work ? { subject: stub.path.split('/').pop(), message: '', author: '', timestamp: 0, short: '', parents: [], label: stub.staged ? 'Staged changes' : 'Changes in the working tree', dir: stub.path, work: true }
+        : cmp ? { subject: `${stub.fromLabel || stub.from.slice(0, 7)} compared with ${stub.toLabel || (stub.to ? stub.to.slice(0, 7) : 'the working tree')}`, message: '', author: '', timestamp: 0, short: '', parents: [] }
+        : range ? { subject: `Changes compared with ${stub.base}${stub.head ? ' from ' + stub.head : ''}`, message: '', author: '', timestamp: 0, short: '', parents: [] } : request('scm.commitInfo'),
+      work ? { files: [{ path: stub.path, status: 'M' }] } : request(cmp ? 'scm.compareFiles' : range ? 'scm.rangeFiles' : 'scm.commitFiles')
+    ])
+    if (token !== state.token) return
+    state.info = info; state.files = files
+    // Opened on one file: show just that one and leave the rest collapsed; otherwise show everything.
+    const target = stub.path ? files.findIndex((f) => f.path === stub.path) : -1
+    files.forEach((_, i) => { state.open[i] = target === -1 || i === target })
+    render()
+    if (target > 0) document.getElementById('f' + target)?.scrollIntoView()
+    await loadOpenFiles()
+  } catch (e) { if (token === state.token) { state.error = errText(e); render() } }
+}
+
+const editPr = (fields, done) => act(() => request('scm.prEdit', fields), done)
+
+/* ---------- staging: hunk buttons and the selection menu ---------- */
+const STAGE_WORDS = { stage: ['Staged', 'Stage Selected Lines'], unstage: ['Unstaged', 'Unstage Selected Lines'], discard: ['Reverted', 'Revert Selected Lines'] }
+
+async function applyEdits(i, action, edits) {
+  state.discardAsk = null
+  try {
+    await request('scm.hunkApply', { path: state.files[i].path, action, edits })
+    toast(STAGE_WORDS[action][0] + (edits.some((x) => x.lines) ? ' the selected lines.' : ' the change.'))
+  } catch (err) { toast(errText(err), true) }
+  // The diff shown is now stale in either case: a failed apply usually means the file changed underneath it.
+  delete state.diffs[i]
+  render()
+  await loadFile(i)
+}
+
+function closeMenu() { document.getElementById('cmenu')?.remove() }
+
+/** Turns the text selection (or, with none, the row under the pointer) into { fileIndex, hunk -> line indexes }. */
+function selectedChanges(target) {
+  const found = new Map()
+  const add = (tr) => {
+    if (!tr.dataset.l) return
+    const key = tr.dataset.i + ':' + tr.dataset.h
+    const entry = found.get(key) || { i: Number(tr.dataset.i), h: Number(tr.dataset.h), lines: new Set() }
+    for (const k of tr.dataset.l.split(',')) entry.lines.add(Number(k))
+    found.set(key, entry)
+  }
+  const sel = window.getSelection()
+  if (sel && sel.rangeCount && !sel.isCollapsed) {
+    const range = sel.getRangeAt(0)
+    for (const tr of document.querySelectorAll('table.diff tr[data-l]')) if (range.intersectsNode(tr)) add(tr)
+  }
+  if (!found.size) { const tr = target.closest('tr[data-l]'); if (tr) add(tr) }
+  return [...found.values()]
+}
+
+document.addEventListener('contextmenu', (e) => {
+  const table = e.target.closest('table.diff.pick')
+  if (!table || state.stub.kind !== 'work') return
+  e.preventDefault()
+  closeMenu()
+  const picked = selectedChanges(e.target)
+  const staged = !!state.stub.staged
+  const hasText = (() => { const s = window.getSelection(); return !!s && !s.isCollapsed })()
+  const edits = (list) => list.map((c) => ({ id: state.hunks[c.i][c.h].id, lines: [...c.lines].sort((a, b) => a - b) }))
+  const menu = document.createElement('div')
+  menu.className = 'cmenu'; menu.id = 'cmenu'
+  const item = (label, action, cls) => `<button data-cm="${action}" class="${cls || ''}" ${picked.length ? '' : 'disabled'}>${label}</button>`
+  menu.innerHTML = (staged ? item(STAGE_WORDS.unstage[1], 'unstage') : item(STAGE_WORDS.stage[1], 'stage') + item(STAGE_WORDS.discard[1], 'discard', 'warn')) +
+    `<hr><button data-cm="copy" ${hasText ? '' : 'disabled'}>Copy</button><button data-cm="all">Select All</button>`
+  document.body.appendChild(menu)
+  menu.style.left = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 6) + 'px'
+  menu.style.top = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 6) + 'px'
+  menu.addEventListener('mousedown', (ev) => ev.preventDefault())
+  menu.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-cm]')
+    if (!b || b.disabled) return
+    const what = b.dataset.cm
+    if (what === 'discard' && !b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Click again to revert the selected lines'; b.style.color = 'var(--del)'; return }
+    closeMenu()
+    if (what === 'copy') { try { await navigator.clipboard.writeText(window.getSelection().toString()) } catch (err) { document.execCommand('copy') } return }
+    if (what === 'all') { const t = document.querySelector('table.diff'); if (t) { const r = document.createRange(); r.selectNodeContents(t); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r) } return }
+    // One file is shown per work stub, so every picked row belongs to it.
+    window.getSelection()?.removeAllRanges()
+    await applyEdits(picked[0].i, what, edits(picked))
+  })
+})
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('#cmenu')) closeMenu() })
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); if (state.discardAsk) { state.discardAsk = null; render() } } })
+window.addEventListener('blur', closeMenu)
+
+document.addEventListener('click', async (e) => {
+  const bact = e.target.closest('[data-bact]')
+  if (bact) {
+    const i = Number(bact.dataset.i), h = Number(bact.dataset.h), action = bact.dataset.bact
+    const hunk = state.hunks[i] && state.hunks[i][h]
+    if (!hunk) return
+    const key = `${i}:${h}:${bact.dataset.b}`
+    // Reverting throws work away and git cannot undo it, so it takes a second click (VS Code has the editor's undo instead).
+    if (action === 'discard' && state.discardAsk !== key) { state.discardAsk = key; render(); return }
+    await applyEdits(i, action, [{ id: hunk.id, lines: bact.dataset.l.split(',').map(Number) }])
+    return
+  }
+  const gutter = e.target.closest('table.diff.pick td.no')
+  if (gutter) {
+    // Clicking a line number selects that line, so Stage/Revert Selected Lines can be used without dragging.
+    const tr = gutter.closest('tr')
+    if (tr && tr.dataset.l) { const r = document.createRange(); r.selectNodeContents(tr); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); return }
+  }
+  const link = e.target.closest('a.md-link')
+  if (link) {
+    e.preventDefault()
+    try { await request('scm.openLink', { url: link.dataset.href }) } catch (err) { state.notice = { error: true, text: errText(err) }; render() }
+    return
+  }
+  const tab = e.target.closest('[data-tab]:not([data-act])')
+  if (tab) { state.tab = tab.dataset.tab; render(); if (state.tab === 'files') showFiles(); return }
+  const pick = e.target.closest('[data-pick]')
+  if (pick) {
+    state.picker = pick.dataset.pick
+    render()
+    if (!state.meta) { try { state.meta = await request('scm.prMeta') } catch (err) { state.picker = null; state.notice = { error: true, text: errText(err) } } render() }
+    return
+  }
+  if (e.target.closest('[data-pickclose]')) { state.picker = null; render(); return }
+  const opt = e.target.closest('[data-opt]')
+  if (opt && state.pr && state.tl) {
+    const id = opt.dataset.opt, d = state.pr, k = state.picker
+    const has = k === 'labels' ? d.labels.includes(id) : k === 'assignees' ? state.tl.assignees.includes(id) : k === 'reviewers' ? d.reviewers.includes(id) : (state.tl.milestone || '') === id
+    if (k === 'labels') editPr(has ? { removeLabels: [id] } : { addLabels: [id] })
+    else if (k === 'assignees') editPr(has ? { removeAssignees: [id] } : { addAssignees: [id] })
+    else if (k === 'reviewers') editPr(has ? { removeReviewers: [id] } : { addReviewers: [id] })
+    else if (!has) editPr({ milestone: id || null })
+    return
+  }
+  const act_ = e.target.closest('[data-act]')
+  if (act_) {
+    const a = act_.dataset.act
+    if (a === 'refresh') { show(state.stub); return }
+    if (a === 'openCommit') {
+      // The full diff of that commit opens in its own tab, the same viewer the Commits list uses.
+      const hash = act_.dataset.hash
+      if (!hash) return
+      try { await request('scm.commitDiffOpen', { hash }) }
+      catch (err) { state.notice = { error: true, text: /bad object|not a valid|Not a valid/i.test(errText(err)) ? 'This commit is not in your local repository yet. Fetch or check out the pull request branch, then try again.' : errText(err) }; render() }
+      return
+    }
+    if (a === 'copyLink') {
+      try { await request('scm.copy', { text: state.pr.pr.url }); toast('Link copied') } catch (err) { state.notice = { error: true, text: errText(err) } }
+      render(); return
+    }
+    if (a === 'browser') { try { await request('scm.prBrowser') } catch (err) { state.notice = { error: true, text: errText(err) }; render() } return }
+    if (a === 'ready' || a === 'draft' || a === 'close' || a === 'reopen') {
+      const words = { ready: 'Marked ready for review.', draft: 'Converted to draft.', close: 'Pull request closed.', reopen: 'Pull request reopened.' }
+      act(() => request('scm.prSetState', { action: a }), words[a]); return
+    }
+    if (a === 'revertAsk') { state.revertConfirm = true; render(); return }
+    if (a === 'revertCancel') { state.revertConfirm = false; render(); return }
+    if (a === 'revert') {
+      state.revertConfirm = false
+      act(async () => {
+        const made = await request('scm.prRevert')
+        state.notice = null
+        request('scm.prOpen', { number: made.number }).catch(() => {})
+      }, 'Revert pull request created; it opens in a new tab.'); return
+    }
+    if (a === 'deleteAsk') { state.deleteConfirm = true; render(); return }
+    if (a === 'deleteCancel') { state.deleteConfirm = false; render(); return }
+    if (a === 'deleteBranch') {
+      state.deleteConfirm = false
+      act(async () => { await request('scm.prDeleteBranch'); state.branchDeleted = true }, 'Branch deleted.'); return
+    }
+    if (a === 'mergeAsk') { state.mergeConfirm = act_.dataset.mode || 'merge'; render(); return }
+    if (a === 'mergeCancel') { state.mergeConfirm = false; render(); return }
+    if (a === 'updateBranch') { act(() => request('scm.prSetState', { action: 'update' }), 'Branch updated with the base branch.'); return }
+    if (a === 'autoOff') { act(() => request('scm.prSetState', { action: 'autoOff' }), 'Auto-merge turned off.'); return }
+    if (a === 'checkout') { act(() => request('scm.prCheckout'), 'Checked out ' + state.pr.pr.head + '.'); return }
+    if (a === 'merge') {
+      const methods = state.tl.methods.length ? state.tl.methods : ['merge']
+      const method = methods.includes(state.mergeMethod) ? state.mergeMethod : methods[0]
+      const deleteBranch = state.deleteBranch ?? state.tl.deleteBranchOnMerge
+      const mode = act_.dataset.mode || 'merge'
+      state.mergeConfirm = false
+      act(() => request('scm.prMerge', { method, deleteBranch: !!deleteBranch, auto: mode === 'auto', admin: mode === 'admin' }),
+        mode === 'auto' ? 'Auto-merge enabled: it merges once requirements pass.' : 'Pull request merged.'); return
+    }
+    if (a === 'comment') {
+      const body = state.draft.comment
+      act(async () => { await request('scm.prComment', { body }); state.draft.comment = '' }, 'Comment added.'); return
+    }
+    if (a === 'reviewToggle') { state.reviewOpen = !state.reviewOpen; render(); return }
+    if (a === 'review') {
+      const own = state.tl.author === state.tl.viewer
+      const event = own ? 'comment' : state.draft.reviewEvent, body = state.draft.review
+      act(async () => { await request('scm.prReview', { event, body }); state.draft.review = ''; state.reviewOpen = false }, 'Review submitted.'); return
+    }
+    if (a === 'editTitle') { state.edit = 'title'; state.draft.title = state.pr.pr.title; render(); document.getElementById('titleInput')?.focus(); return }
+    if (a === 'editBody') { state.edit = 'body'; state.draft.body = state.pr.body; render(); return }
+    if (a === 'editCancel') { state.edit = null; render(); return }
+    if (a === 'saveTitle') {
+      const title = (document.getElementById('titleInput')?.value || '').trim()
+      state.edit = null
+      editPr({ title }, 'Title updated.'); return
+    }
+    if (a === 'saveBody') { const body = state.draft.body; state.edit = null; editPr({ body }, 'Description updated.'); return }
+    if (a === 'blameTab') { state.blameTab = act_.dataset.tab === 'history' ? 'history' : 'blame'; render(); return }
+    if (a === 'blameSelect') { state.blameSelectedLine = Number(act_.dataset.line); render(); return }
+    if (a === 'blameHead') {
+      state.blameRev = 'HEAD'; state.blamePath = state.stub.path; state.blameSelectedLine = null; state.blameData = null; render()
+      loadBlameAndHistory(state.token); return
+    }
+    if (a === 'blameEarlier') {
+      state.blameRev = act_.dataset.hash; state.blamePath = act_.dataset.path || state.blamePath; state.blameTab = 'blame'; state.blameSelectedLine = null; state.blameData = null; render()
+      loadBlameAndHistory(state.token); return
+    }
+    if (a === 'blameOpenCommit' || a === 'fhOpenCommit' || a === 'graphOpenCommitTab') {
+      e.stopPropagation()
+      request('scm.commitDiffOpen', { hash: act_.dataset.hash, ...(act_.dataset.path ? { path: act_.dataset.path } : {}) }).catch((err) => toast(errText(err), true))
+      return
+    }
+    if (a === 'blameOpenSource') { request('scm.open', { path: state.blamePath }).catch((err) => toast(errText(err), true)); return }
+    if (a === 'copySha') {
+      e.stopPropagation()
+      request('scm.copy', { text: act_.dataset.hash }).then(() => toast(tr('SHA copied.'))).catch((err) => toast(errText(err), true))
+      return
+    }
+    if (a === 'fhBlame') {
+      e.stopPropagation()
+      state.blameRev = act_.dataset.hash; state.blamePath = act_.dataset.path || state.blamePath; state.blameTab = 'blame'; state.blameSelectedLine = null; state.blameData = null; render()
+      loadBlameAndHistory(state.token); return
+    }
+    if (a === 'fhToggle') {
+      const hash = act_.dataset.hash, path = act_.dataset.path || state.blamePath
+      state.fhExpanded[hash] = !state.fhExpanded[hash]
+      render()
+      if (state.fhExpanded[hash] && !state.fhDiffs[hash]) {
+        state.fhDiffs[hash] = 'loading'; render()
+        const tok = state.token
+        request('scm.commitFileDiff', { hash, path }).then((d) => {
+          if (tok === state.token) { state.fhDiffs[hash] = d; render() }
+        }, (err) => {
+          if (tok === state.token) { state.fhDiffs[hash] = { error: errText(err) }; render() }
+        })
+      }
+      return
+    }
+    if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; loadGraphData(state.token); return }
+    if (a === 'graphRefresh') { loadGraphData(state.token); return }
+    if (a === 'graphMore') { state.graphLimit += 120; loadGraphData(state.token); return }
+    if (a === 'graphSelect') { selectGraphCommit(act_.dataset.hash, state.token); return }
+    if (a === 'graphSelectFile') { selectGraphFile(act_.dataset.path, state.graphSelected, state.token); return }
+    if (a === 'graphOpenFileTab') {
+      e.stopPropagation()
+      request('scm.commitDiffOpen', { hash: act_.dataset.hash, path: act_.dataset.path }).catch((err) => toast(errText(err), true))
+      return
+    }
+    if (a === 'graphFileBlame') {
+      e.stopPropagation()
+      request('scm.fileBlameOpen', { path: act_.dataset.path, rev: act_.dataset.hash, tab: 'blame' }).catch((err) => toast(errText(err), true))
+      return
+    }
+  }
+  const mode = e.target.closest('[data-mode]')
+  if (mode) {
+    state.mode = mode.dataset.mode
+    orca.storage.set('diffMode', state.mode).catch(() => {})
+    render(); return
+  }
+  const head = e.target.closest('.file-h')
+  if (head) {
+    const i = Number(head.dataset.i)
+    state.open[i] = !state.open[i]
+    render()
+    if (state.open[i]) loadFile(i)
+  }
+})
+
+// Drafts live in `state`, so a re-render (a refresh, a finished action) never eats what is being typed.
+document.addEventListener('input', (e) => {
+  const t = e.target
+  if (t.dataset && t.dataset.draft) {
+    state.draft[t.dataset.draft] = t.value
+    if (t.dataset.draft === 'comment') { const b = document.getElementById('commentBtn'); if (b) b.disabled = !t.value.trim() || state.busy }
+  } else if (t.id === 'pickfilter') {
+    const q = t.value.trim().toLowerCase()
+    document.querySelectorAll('.opt').forEach((o) => { o.style.display = !q || o.dataset.text.includes(q) ? '' : 'none' })
+  } else if (t.id === 'blameFilter') {
+    state.blameFilter = t.value
+    const pos = t.selectionStart
+    render()
+    const inp = document.getElementById('blameFilter')
+    if (inp) { inp.focus(); inp.setSelectionRange(pos, pos) }
+  } else if (t.id === 'graphQuery') {
+    state.graphQuery = t.value
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.target && e.target.id === 'graphQuery' && e.key === 'Enter') {
+    e.preventDefault()
+    loadGraphData(state.token)
+  } else if (state.stub && state.stub.kind === 'graph' && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.tagName !== 'INPUT') {
+    const idx = state.graphCommits.findIndex((c) => c.hash === state.graphSelected)
+    if (idx === -1) return
+    const next = idx + (e.key === 'ArrowDown' ? 1 : -1)
+    if (next >= 0 && next < state.graphCommits.length) {
+      e.preventDefault()
+      selectGraphCommit(state.graphCommits[next].hash, state.token)
+    }
+  }
+})
+document.addEventListener('change', (e) => {
+  const t = e.target
+  if (t.name === 'rev') state.draft.reviewEvent = t.value
+  else if (t.id === 'mergeMethod') state.mergeMethod = t.value
+  else if (t.id === 'deleteBranch') state.deleteBranch = t.checked
+  else if (t.id === 'expandAll') {
+    state.files.forEach((_, i) => { state.open[i] = t.checked })
+    render()
+    if (t.checked) loadOpenFiles()
+  }
+})
+
+function parseStub(text) {
+  try {
+    const stub = JSON.parse(text)
+    if (!stub || stub.v !== 1 || typeof stub.workspaceId !== 'string') return null
+    if (stub.kind === 'blame') return typeof stub.path === 'string' && stub.path.length > 0 && stub.path.length < 1024 && !stub.path.startsWith('-') ? stub : null
+    if (stub.kind === 'graph') return stub
+    if (stub.kind === 'pr') return Number.isInteger(stub.number) && stub.number > 0 ? stub : null
+    if (stub.kind === 'work') return typeof stub.path === 'string' && stub.path.length > 0 && stub.path.length < 1024 && !stub.path.startsWith('-') ? stub : null
+    if (stub.kind === 'compare') return /^[0-9a-f]{40}$/i.test(stub.from) && (stub.to == null || /^[0-9a-f]{40}$/i.test(stub.to)) ? stub : null
+    if (stub.kind === 'range') return typeof stub.base === 'string' && /^[\w][\w./-]*$/.test(stub.base) && !stub.base.includes('..') && (stub.head == null || (typeof stub.head === 'string' && /^[\w][\w./-]*$/.test(stub.head) && !stub.head.includes('..'))) ? stub : null
+    if (/^[0-9a-f]{7,40}$/i.test(stub.hash)) return stub
+  } catch (e) { /* falls through to the message below */ }
+  return null
+}
+
+// Not awaited: the saved mode and language setting are conveniences and must never hold up the first paint.
+Promise.resolve(orca.storage.get('diffMode')).then((m) => { if (m === 'split' || m === 'inline') { state.mode = m; render() } }).catch(() => {})
+if (orca.settings && orca.settings.get) {
+  Promise.resolve(orca.settings.get('uiLanguage')).then((v) => { state.lang = resolveLang(v); render() }).catch(() => {})
+  if (orca.settings.onDidChange) orca.settings.onDidChange((ev) => { if (ev && ev.key === 'uiLanguage') { state.lang = resolveLang(ev.value); render() } })
+}
+// Replays the current document, then again whenever the stub is rewritten (another file of the same commit).
+orca.document.onDidChange((doc) => {
+  const stub = doc.content.kind === 'text' ? parseStub(doc.content.text) : null
+  if (!stub) { state.error = 'This is not a commit or pull request stub written by the Source Control plugin.'; render(); return }
+  show(stub)
+})
+
+/* Short, instant tooltips: the native `title` is moved into data-tip and drawn by one styled element. */
+;(() => {
+  const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip)
+  let timer = null, cur = null
+  const hide = () => { clearTimeout(timer); timer = null; cur = null; tip.classList.remove('on') }
+  document.addEventListener('mouseover', (e) => {
+    const el = e.target.closest && e.target.closest('[title],[data-tip]')
+    if (!el || el === cur) return
+    hide()
+    if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
+    if (!el.dataset.tip) return
+    cur = el
+    timer = setTimeout(() => {
+      if (!document.contains(el)) return
+      tip.textContent = el.dataset.tip; tip.classList.add('on')
+      const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight
+      tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6)) + 'px'
+      tip.style.top = (r.bottom + h + 10 > window.innerHeight ? Math.max(6, r.top - h - 6) : r.bottom + 6) + 'px'
+    }, 250)
+  })
+  document.addEventListener('mouseout', (e) => { if (cur && !cur.contains(e.relatedTarget)) hide() })
+  document.addEventListener('mousedown', hide)
+  document.addEventListener('scroll', hide, true)
+})()
+</script>
+</body>
+</html>
