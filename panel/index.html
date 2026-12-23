@@ -773,8 +773,10 @@ const icon = (name, cls) => `<svg viewBox="0 0 16 16"${cls ? ` class="${cls}"` :
 const btn = (name, title, act, attrs = '', cls = '') =>
   `<button class="ibtn ${cls}" title="${esc(title)}" data-act="${act}" ${attrs}>${icon(name)}</button>`
 const setHTML = (el, html) => { if (el._h !== html) { el._h = html; el.innerHTML = html } }
-const baseName = (p) => p.split('/').pop()
-const dirName = (p) => { const b = baseName(p); return p.slice(0, p.length - b.length).replace(/\/$/, '') }
+const isDirPath = (p) => typeof p === 'string' && p.endsWith('/')
+const cleanPath = (p) => (isDirPath(p) ? p.slice(0, -1) : p)
+const baseName = (p) => cleanPath(p).split('/').pop()
+const dirName = (p) => { const c = cleanPath(p), b = baseName(c); return c.slice(0, c.length - b.length).replace(/\/$/, '') }
 
 function req(name, input) {
   return orca.plugin.request(name, Object.assign({ workspaceId: state.ws && state.ws.workspaceId }, input || {}))
@@ -873,6 +875,8 @@ let snapTimer = null
 function saveSnapshotNow() {
   try {
     if (!state.ws || !state.status) return
+    const st = state.status
+    if (st.truncated || st.staged.length + st.changes.length + st.conflicts.length > 1000) return
     const data = {}, ui = {}
     for (const k of SNAP_DATA) data[k] = state[k]
     for (const k of SNAP_UI) ui[k] = state[k]
@@ -944,7 +948,12 @@ function render() {
   $('app').style.setProperty('--bottom-h', clampBottomHeight(state.bottomHeight) + 'px')
   if (!state.loaded) { setHTML($('notices'), skPanel()); return }
   if (!state.ws || !s) {
-    $('empty').textContent = state.lang === 'zh' ? '当前打开的文件夹不是 Git 仓库。' : "The folder currently open doesn't have a Git repository."
+    if (!state.ws) {
+      $('empty').textContent = state.lang === 'zh' ? '当前打开的文件夹不是 Git 仓库。' : "The folder currently open doesn't have a Git repository."
+    } else {
+      $('empty').innerHTML = esc(state.lang === 'zh' ? '无法读取仓库状态，请查看上方错误信息。' : 'Unable to load repository status. See the error above.') +
+        ' <button class="link" data-act="reload">' + esc(L('Refresh')) + '</button>'
+    }
     setHTML($('notices'), noticeHTML())
     return
   }
@@ -988,6 +997,19 @@ function noticeHTML() {
   }
   if (state.info) h += `<div class="notice ok"><span class="grow">${esc(state.info)}</span></div>`
   if (state.error) h += `<div class="notice err"><span class="grow">${esc(state.error)}</span>${btn('close', 'Dismiss', 'dismissError')}</div>`
+  if (s && s.truncated) {
+    const shown = s.staged.length + s.changes.length + s.conflicts.length
+    const tc = s.totalCounts
+    const total = tc ? tc.staged + tc.changes + tc.conflicts : null
+    const msg = state.lang === 'zh'
+      ? (total !== null
+        ? `变更过多，已显示 ${shown} / ${total} 项（按冲突/暂存/已跟踪优先，以符合 Orca 1 MiB 上限）。建议将大型输出目录加入 .gitignore。`
+        : '未跟踪文件过多，已隐藏未跟踪目录以符合 Orca 1 MiB 上限。建议将大型输出目录加入 .gitignore。')
+      : (total !== null
+        ? `Too many changes: showing ${shown} of ${total} (conflicts, staged, and tracked first to stay under Orca's 1 MiB limit). Consider adding large folders to .gitignore.`
+        : "Too many untracked files: untracked entries were hidden to stay under Orca's 1 MiB limit. Consider adding large folders to .gitignore.")
+    h += `<div class="notice op"><span class="grow">${esc(msg)}</span></div>`
+  }
   if (s && s.operation) {
     const name = { merge: 'Merge', rebase: 'Rebase', 'cherry-pick': 'Cherry-pick' }[s.operation]
     const armed = state.pending === 'abort'
@@ -1154,7 +1176,9 @@ function renderChanges(s) {
   }
   const viewToggle = btn(state.viewTree ? 'listFlat' : 'listTree', state.viewTree ? 'List view' : 'Tree view', 'toggleView')
   const selectToggle = btn('check', L('Select files'), 'toggleSelectMode', '', state.selectMode ? 'on' : '')
-  const countText = q ? `${shown}/${total}` : String(total)
+  const tc = s.truncated && s.totalCounts ? s.totalCounts : null
+  const realTotal = tc ? tc.staged + tc.changes + tc.conflicts : total
+  const countText = q ? `${shown}/${total}` : (tc && realTotal !== total ? `${total}/${realTotal}` : String(total))
   setHTML($('changesHead'), secHeader('changes', L('Changes'), selectToggle + viewToggle + (total ? `<span class="pill">${countText}</span>` : '')))
   $('changesBody').classList.toggle('hidden', !!state.collapsed.changes)
   let h = ''
@@ -1186,7 +1210,7 @@ function group(key, title, entries) {
 function buildTree(entries) {
   const root = { name: '', path: '', dirs: new Map(), files: [] }
   for (const e of entries) {
-    const parts = e.path.split('/')
+    const parts = cleanPath(e.path).split('/')
     let node = root
     for (const name of parts.slice(0, -1)) {
       if (!node.dirs.has(name)) node.dirs.set(name, { name, path: node.path ? node.path + '/' + name : name, dirs: new Map(), files: [] })
@@ -1258,8 +1282,9 @@ function fileRow(section, e, depth) {
   const tree = depth !== undefined
   const key = section + ':' + e.path
   const attrs = `data-section="${section}" data-path="${esc(e.path)}" data-letter="${esc(e.letter)}"`
+  const dir = isDirPath(e.path)
   // The row itself opens Orca's diff tab; this extra button keeps the inline hunk view for staging single hunks.
-  let acts = btn('open', 'Open file', 'openFile', attrs) + btn('diff', 'Hunks', 'toggleDiff', attrs)
+  let acts = dir ? '' : btn('open', 'Open file', 'openFile', attrs) + btn('diff', 'Hunks', 'toggleDiff', attrs)
   if (section === 'staged') acts += btn('minus', 'Unstage', 'unstage', attrs)
   else if (section === 'changes') acts += btn('discard', 'Discard', 'discard', attrs) + btn('plus', 'Stage', 'stage', attrs)
   else acts += btn('plus', 'Resolve', 'stage', attrs)
@@ -1267,8 +1292,9 @@ function fileRow(section, e, depth) {
   const indent = tree ? ` style="padding-left:${treePad(depth) + TREE_STEP}px"` : ''
   const sel = !!state.selectedFiles[key]
   const chk = state.selectMode ? `<input type="checkbox" class="fsel" data-act="toggleSelect" ${attrs}${sel ? ' checked' : ''}>` : ''
+  const displayName = baseName(e.path) + (dir ? '/' : '')
   let h = `<div class="row file ${sel ? 'sel' : ''} ${e.letter === 'D' ? 'deleted' : ''}" data-act="openDiffTab" ${attrs}${indent} title="${esc(e.path)}">` +
-    `${chk}<span class="ficon">${icon('file')}</span><span class="fname">${esc(baseName(e.path))}</span><span class="fdir">${tree ? '' : esc(dirName(e.path))}</span>` +
+    `${chk}<span class="ficon">${icon(dir ? 'folder' : 'file')}</span><span class="fname">${esc(displayName)}</span><span class="fdir">${tree ? '' : esc(dirName(e.path))}</span>` +
     `<span class="acts">${acts}</span>${statHTML(e)}<span class="letter" style="color:${LETTER_COLOR[e.letter] || 'inherit'}">${esc(e.letter)}</span></div>`
   if (section === 'conflicts') {
     h += `<div class="accept"><button class="link" data-act="accept" data-side="ours" ${attrs}>Accept Current Change</button>` +
@@ -2237,11 +2263,12 @@ function arm(key) { if (state.pending === key) { state.pending = null; return tr
 
 /** Opens diffs in the editor area; capped so a huge tree cannot flood the tabs. */
 async function openFiles(entries) {
+  const files = entries.filter(([e]) => !isDirPath(e.path))
   const cap = 20
-  for (const [e, staged] of entries.slice(0, cap)) {
+  for (const [e, staged] of files.slice(0, cap)) {
     try { await req('scm.diffOpen', { path: e.path, staged }) } catch (err) { fail(err); return }
   }
-  if (entries.length > cap) toast(`Opened the first ${cap} of ${entries.length} files`)
+  if (files.length > cap) toast(`Opened the first ${cap} of ${files.length} files`)
 }
 
 let commitsAnchor = null
@@ -2459,6 +2486,7 @@ const actions = {
   },
   toggleDiff(el) {
     const { section, path, letter } = el.dataset
+    if (isDirPath(path)) return
     const key = section + ':' + path
     if (state.openDiff === key) { state.openDiff = null; state.diffText = null; state.hunks = null; render(); return }
     state.openDiff = key; state.diffText = null; state.hunks = null; render()
@@ -2470,6 +2498,7 @@ const actions = {
       toggleFileSelection(el.dataset.section, el.dataset.path, !!ev.shiftKey)
       return
     }
+    if (isDirPath(el.dataset.path)) return
     run(() => req('scm.diffOpen', { path: el.dataset.path, staged: el.dataset.section === 'staged' }))
   },
   toggleSelectMode() { state.selectMode = !state.selectMode; if (!state.selectMode) state.selectedFiles = {}; render() },
@@ -2507,15 +2536,15 @@ const actions = {
     confirmMenu(el, msg, mode === 'hard' ? 'Reset hard' : 'Reset soft', () => mutate('scm.commitAction', { hash, action: 'reset', mode }), mode === 'hard')
   },
   reflogCopy(el) { copyText(el.dataset.hash, 'Commit hash') },
-  openFile(el) { run(() => req('scm.open', { path: el.dataset.path })) },
+  openFile(el) { if (isDirPath(el.dataset.path)) return; run(() => req('scm.open', { path: el.dataset.path })) },
   stage(el) { mutate('scm.stage', { paths: [el.dataset.path] }) },
   unstage(el) { mutate('scm.unstage', { paths: [el.dataset.path] }) },
   discard(el) {
-    const path = el.dataset.path, untracked = el.dataset.letter === 'U'
+    const path = el.dataset.path, untracked = el.dataset.letter === 'U', dir = isDirPath(path)
     const msg = untracked
-      ? `Delete untracked file "${baseName(path)}"? This cannot be undone.`
+      ? `Delete untracked ${dir ? 'folder' : 'file'} "${baseName(path)}"? This cannot be undone.`
       : `Discard changes to "${baseName(path)}"? This cannot be undone.`
-    confirmMenu(el, msg, untracked ? 'Delete file' : 'Discard', () => mutate('scm.discard', { paths: [path] }), true)
+    confirmMenu(el, msg, untracked ? (dir ? 'Delete folder' : 'Delete file') : 'Discard', () => mutate('scm.discard', { paths: [path] }), true)
   },
   stageAll() { mutate('scm.stage', { paths: state.status.changes.map((e) => e.path) }) },
   unstageAll() { mutate('scm.unstage', { paths: state.status.staged.map((e) => e.path) }) },
@@ -2974,8 +3003,9 @@ document.addEventListener('contextmenu', (e) => {
   const { section, path, letter } = row.dataset
   const attr = `data-path="${esc(path)}" data-section="${esc(section)}" data-letter="${esc(letter || '')}"`
   const untracked = letter === 'U'
-  let h = mi(L('Open Changes'), 'fOpenChanges', attr, letter === 'D' && false, '', 'diff') + mi(L('Open File'), 'fOpenFile', attr, letter === 'D', '', 'open') +
-    (!untracked ? mi(L('File History'), 'fFileHistory', attr, false, '', 'history') + mi(L('Open Blame'), 'fFileBlame', attr, false, '', 'branch') : '') + '<div class="msep"></div>'
+  const dir = isDirPath(path)
+  let h = (dir ? '' : mi(L('Open Changes'), 'fOpenChanges', attr, letter === 'D' && false, '', 'diff') + mi(L('Open File'), 'fOpenFile', attr, letter === 'D', '', 'open')) +
+    (!untracked && !dir ? mi(L('File History'), 'fFileHistory', attr, false, '', 'history') + mi(L('Open Blame'), 'fFileBlame', attr, false, '', 'branch') : '') + (dir ? '' : '<div class="msep"></div>')
   if (section === 'staged') h += mi(L('Unstage Changes'), 'fUnstage', attr, false, '', 'minus')
   else if (section === 'conflicts') h += mi(L('Mark as Resolved'), 'fResolve', attr, false, '', 'check')
   else h += mi(L('Stage Changes'), 'fStage', attr, false, '', 'plus') + mi(L('Discard Changes…'), 'fDiscardAsk', attr, false, '', 'discard')

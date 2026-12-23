@@ -24,6 +24,10 @@ declare module 'orca' {
     conflicts: ScmEntry[]
     /** The unfinished operation behind the conflicts, if one is in progress. */
     operation?: 'merge' | 'rebase' | 'cherry-pick' | null
+    /** True when entries were capped or untracked directories were collapsed to stay within Orca's 1 MiB response limit. */
+    truncated?: boolean
+    /** Original entry counts before capping when `truncated` is true and exact counts are known. */
+    totalCounts?: { staged: number; changes: number; conflicts: number }
   }
 
   interface ScmBranch {

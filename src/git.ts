@@ -3,6 +3,66 @@ import type { ScmEntry, ScmStatus } from 'orca'
 
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
 
+/** Keeps `scm.status` JSON safely under Orca's 1 MiB (1,048,576-byte) plugin response limit. */
+export const MAX_STATUS_BYTES = 750_000
+
+/** True for directory entries emitted by `git status --untracked-files=normal` (trailing slash). */
+export function isDirEntryPath(path: string): boolean {
+  return path.endsWith('/')
+}
+
+/**
+ * Ensures serialized `ScmStatus` JSON fits within `maxBytes` (UTF-8).
+ * Keeps conflicts first, then staged changes, then tracked working-tree changes, then untracked entries.
+ */
+export function capStatus(status: ScmStatus, maxBytes = MAX_STATUS_BYTES): ScmStatus {
+  const byteLen = (v: unknown) => Buffer.byteLength(JSON.stringify(v), 'utf8')
+  if (byteLen(status) <= maxBytes) return status
+
+  const totalCounts = status.totalCounts ?? {
+    staged: status.staged.length,
+    changes: status.changes.length,
+    conflicts: status.conflicts.length
+  }
+  const out: ScmStatus = {
+    branch: status.branch,
+    upstream: status.upstream,
+    ahead: status.ahead,
+    behind: status.behind,
+    staged: [],
+    changes: [],
+    conflicts: [],
+    ...(status.operation !== undefined ? { operation: status.operation } : {}),
+    truncated: true,
+    totalCounts
+  }
+
+  let used = byteLen(out)
+  const tryPush = (target: ScmEntry[], item: ScmEntry): boolean => {
+    const cost = byteLen(item) + (target.length > 0 ? 1 : 0)
+    if (used + cost > maxBytes) return false
+    target.push(item)
+    used += cost
+    return true
+  }
+
+  for (const e of status.conflicts) if (!tryPush(out.conflicts, e)) break
+  for (const e of status.staged) if (!tryPush(out.staged, e)) break
+  const tracked = status.changes.filter((e) => e.letter !== 'U')
+  const untracked = status.changes.filter((e) => e.letter === 'U')
+  for (const e of tracked) if (!tryPush(out.changes, e)) break
+  for (const e of untracked) if (!tryPush(out.changes, e)) break
+
+  // Safety trim in case rounding or unexpected serialization pushed us over maxBytes.
+  while (byteLen(out) > maxBytes) {
+    if (out.changes.length > 0) out.changes.pop()
+    else if (out.staged.length > 0) out.staged.pop()
+    else if (out.conflicts.length > 0) out.conflicts.pop()
+    else break
+  }
+  return out
+}
+
 /** Parses `git status --porcelain=v1 -z -b` output. */
 export function parseStatus(raw: string): ScmStatus {
   const status: ScmStatus = {

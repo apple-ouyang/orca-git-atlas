@@ -1,6 +1,6 @@
 // Runs the worker against a real throwaway Git repository, answering workspace.list with its path.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -50,6 +50,44 @@ test('stage, diff, commit, unstage and discard against a real repo', async () =>
 
     status = await worker.request('scm.checkout', { workspaceId: 'w1', name: 'topic', create: true })
     assert.equal(status.branch, 'topic')
+    await worker.deactivate()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('collapses untracked folders, skips dir diff, and discards untracked folders with -d', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scm-untracked-dir-'))
+  try {
+    sh(dir, 'init', '-q', '-b', 'main')
+    sh(dir, 'config', 'user.email', 't@example.com')
+    sh(dir, 'config', 'user.name', 'T')
+    writeFileSync(join(dir, 'a.txt'), 'one\n')
+    sh(dir, 'add', 'a.txt')
+    sh(dir, 'commit', '-q', '-m', 'init')
+
+    mkdirSync(join(dir, 'nested', 'sub'), { recursive: true })
+    writeFileSync(join(dir, 'nested', 'one.txt'), '1\n')
+    writeFileSync(join(dir, 'nested', 'sub', 'two.txt'), '2\n')
+
+    const host = mockHost({
+      results: {
+        'workspace.list': {
+          workspaces: [{ id: 'w1', kind: 'worktree', name: 'x', path: dir, branch: 'main', hostId: null }],
+          truncated: false
+        }
+      }
+    })
+    const worker = await mountWorker(main, { host })
+
+    const st = await worker.request('scm.status', { workspaceId: 'w1' })
+    assert.deepEqual(st.changes.map((e) => `${e.letter}:${e.path}`), ['U:nested/'])
+
+    const diff = await worker.request('scm.diff', { workspaceId: 'w1', path: 'nested/', staged: false })
+    assert.deepEqual(diff, { text: '', truncated: false })
+
+    const after = await worker.request('scm.discard', { workspaceId: 'w1', paths: ['nested/'] })
+    assert.deepEqual(after.changes, [])
     await worker.deactivate()
   } finally {
     rmSync(dir, { recursive: true, force: true })

@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path'
 import type { ScmPrCompare, ScmStatus } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { assertSafeBranch, assertSafePaths, coded, parseStatus } from './git'
+import { assertSafeBranch, assertSafePaths, capStatus, coded, isDirEntryPath, parseStatus } from './git'
 import { avatarUrl, fetchAvatar } from './avatars'
 import { classifyGhError, defaultBody, defaultTitle, githubRepo, mapPr, mapPrDetail, mapTimeline, splitDiffByFile, TIMELINE_QUERY } from './github'
 import { claudeArgs, cleanMessage } from './commitMessage'
@@ -309,11 +309,26 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  async function status(cwd: string) {
-    const out = await git(cwd, ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=all'])
+  async function status(cwd: string): Promise<ScmStatus> {
+    let out: GitResult
+    let fallbackTruncated = false
+    try {
+      // Collapse untracked directories (`normal`) so repos with tens of thousands of generated files
+      // stay fast and below Orca's 1 MiB RPC response limit.
+      out = await git(cwd, ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=normal'])
+    } catch (e) {
+      if (!/maxBuffer/i.test(String(e))) throw e
+      out = await git(cwd, ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=no'])
+      fallbackTruncated = true
+    }
     const parsed = parseStatus(out.stdout)
     await addStats(cwd, parsed).catch(() => {})
-    return { ...parsed, operation: await operation(cwd) }
+    const full: ScmStatus = {
+      ...parsed,
+      operation: await operation(cwd),
+      ...(fallbackTruncated ? { truncated: true } : {})
+    }
+    return capStatus(full)
   }
 
   /** Runs a mutation, then answers with the fresh status so the panel never shows stale rows. */
@@ -345,6 +360,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('scm.diff', async ({ workspaceId, path, staged, context }) => {
     assertSafePaths([path])
+    if (isDirEntryPath(path)) return { text: '', truncated: false }
     const cwd = await folder(workspaceId)
     const ctx = diffContextArgs(context)
     const tracked = await git(cwd, ['ls-files', '--error-unmatch', '--', path], [0, 1])
@@ -441,8 +457,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
       const toClean = paths.filter((p) => untracked.has(p))
       const toRestore = paths.filter((p) => !untracked.has(p))
+      const cleanFiles = toClean.filter((p) => !isDirEntryPath(p))
+      const cleanDirs = toClean.filter((p) => isDirEntryPath(p))
       if (toRestore.length > 0) await git(cwd, ['restore', '--', ...toRestore])
-      if (toClean.length > 0) await git(cwd, ['clean', '-f', '-q', '--', ...toClean])
+      if (cleanFiles.length > 0) await git(cwd, ['clean', '-f', '-q', '--', ...cleanFiles])
+      if (cleanDirs.length > 0) await git(cwd, ['clean', '-f', '-d', '-q', '--', ...cleanDirs])
     })
   })
 

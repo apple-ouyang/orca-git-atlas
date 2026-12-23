@@ -1306,5 +1306,44 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   await click('#menu [data-menu="tipCopySel"]')
   check(calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === 'Top' && !tipEl.classList.contains('on'), 'popover context menu Copy Selection copies selected text and closes popover')
 }
+
+// Regression: untracked directory entries and truncated status render cleanly, and status failure does not claim "not a Git repository".
+{
+  const prevStatus = handlers['scm.status']
+  handlers['scm.status'] = () => ({
+    branch: 'main',
+    upstream: 'origin/main',
+    ahead: 0,
+    behind: 0,
+    staged: [],
+    changes: [{ path: 'data/experiments/', letter: 'U' }],
+    conflicts: [],
+    operation: null,
+    truncated: true,
+    totalCounts: { staged: 0, changes: 500, conflicts: 0 }
+  })
+  await click('[data-act="reload"]')
+  const dirRow = d.querySelector('.row.file[data-path="data/experiments/"]')
+  check(!!dirRow && dirRow.querySelector('.fname')?.textContent === 'experiments/', 'untracked folder entry renders folder name with trailing slash')
+  check(!!dirRow && !dirRow.querySelector('[data-act="openFile"]') && !dirRow.querySelector('[data-act="toggleDiff"]'), 'untracked folder entry hides Open file and Hunks buttons')
+  const noticesText = () => d.querySelector('#notices')?.textContent || ''
+  check(noticesText().includes('1 / 500') || noticesText().includes('1 of 500'), 'truncated status shows notice with displayed vs total count')
+  check(d.querySelector('#changesHead .pill')?.textContent === '1/500', 'changes header pill shows shown/total when truncated')
+
+  const prevContext = handlers['scm.context']
+  handlers['scm.context'] = () => ({ workspaceId: 'w-research', name: 'research', repo: 'research' })
+  handlers['scm.status'] = () => { throw new Error('scm.status answered with more than 1 MiB') }
+  await click('[data-act="reload"]')
+  const emptyEl = d.querySelector('#empty')
+  check(
+    !!emptyEl && !emptyEl.classList.contains('hidden') &&
+      !emptyEl.textContent.includes("doesn't have a Git repository") &&
+      !emptyEl.textContent.includes('当前打开的文件夹不是 Git 仓库'),
+    'scm.status failure on a valid repo never says it is not a Git repository'
+  )
+  check(noticesText().includes('scm.status answered with more than 1 MiB'), 'scm.status failure keeps error banner visible')
+  handlers['scm.context'] = prevContext
+  handlers['scm.status'] = prevStatus
+}
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)

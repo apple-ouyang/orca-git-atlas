@@ -2,6 +2,15 @@
 
 All notable changes are listed here.
 
+## [1.2.3] - 2026-12-23
+
+### Fixed
+- **Prevent `scm.status answered with more than 1 MiB` on Repositories with Many Untracked Files**:
+  - Switched `scm.status` from `--untracked-files=all` to `--untracked-files=normal` (collapsing untracked folders, matching `git status` and `scm.worktrees`), cutting `status` output drastically and speeding up polling; falls back to `--untracked-files=no` with `truncated: true` if `git status` ever hits `maxBuffer`.
+  - Added deterministic UTF-8 JSON size capping (`capStatus`, 750 KB budget) prioritizing conflicts → staged → tracked changes → untracked entries, with `truncated` and `totalCounts` metadata and a bilingual sidebar notice banner.
+  - Added proper untracked directory handling across `scm.discard` (`git clean -f -d`), `scm.diff` (empty diff), and the sidebar UI (folder icons, clean names without trailing-slash bugs, no broken Open/Diff buttons, safe tree building).
+  - Fixed the empty-state bug where a failed `scm.status` on a valid Git repository falsely displayed "当前打开的文件夹不是 Git 仓库。". It now keeps a clear error/retry prompt instead.
+
 ## [1.2.2] - 2026-12-15
 
 ### Fixed
