@@ -2831,11 +2831,15 @@ orca.document.onDidChange((doc) => {
 /* Tooltips for controls, plus stay-open selectable/copyable popovers for commit messages (`data-tip-interactive="1"`). */
 ;(() => {
   const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip)
-  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = ''
+  // Match GitLens's Commit Graph webview (gl-popover --show-delay / gl-tooltip showDelay): 500ms.
+  const INTERACTIVE_SHOW_DELAY = 500
+  const INTERACTIVE_SWITCH_DELAY = 500
+  const SHORT_TIP_DELAY = 250
+  let showTimer = null, hideTimer = null, cur = null, pendingEl = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = ''
   let bodyEl = null, copyBtnEl = null, tipMenuOpen = false
 
   const clearTimers = () => {
-    clearTimeout(showTimer); showTimer = null
+    clearTimeout(showTimer); showTimer = null; pendingEl = null
     clearTimeout(hideTimer); hideTimer = null
   }
   const getTipSelectedText = () => {
@@ -2997,30 +3001,39 @@ orca.document.onDidChange((doc) => {
     const el = e.target.closest && e.target.closest('[title],[data-tip]')
     if (!el) return
     if (el === cur) {
-      if (interactive) { clearTimeout(hideTimer); hideTimer = null }
+      if (interactive) { clearTimeout(hideTimer); hideTimer = null; clearTimeout(showTimer); showTimer = null; pendingEl = null }
       return
     }
     if (interactive && tip.classList.contains('on')) {
       if (tipHovered || selecting || hasTipSelection() || tipMenuOpen) return
       if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
       if (!el.dataset.tip) return
+      clearTimeout(hideTimer); hideTimer = null
       clearTimeout(showTimer)
+      pendingEl = el
       showTimer = setTimeout(() => {
+        pendingEl = null
         if (tipHovered || selecting || hasTipSelection() || tipMenuOpen) return
         cur = el
         show(el)
-      }, 240)
+      }, INTERACTIVE_SWITCH_DELAY)
       return
     }
     hide()
     if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
     if (!el.dataset.tip) return
+    const showDelay = el.dataset.tipInteractive === '1' ? INTERACTIVE_SHOW_DELAY : SHORT_TIP_DELAY
     cur = el
-    showTimer = setTimeout(() => show(el), 250)
+    showTimer = setTimeout(() => show(el), showDelay)
   })
   document.addEventListener('mouseout', (e) => {
-    if (!cur) return
     const next = e.relatedTarget
+    if (pendingEl && pendingEl.contains(e.target) && (!next || !pendingEl.contains(next))) {
+      clearTimeout(showTimer); showTimer = null; pendingEl = null
+      if (interactive && tip.classList.contains('on') && (!next || (!cur?.contains(next) && !tip.contains(next)))) scheduleHide(280)
+      return
+    }
+    if (!cur) return
     if (next && (cur.contains(next) || (interactive && tip.contains(next)))) return
     if (interactive && tip.classList.contains('on')) scheduleHide(280)
     else if (cur.dataset.tipInteractive === '1' && showTimer) { clearTimeout(showTimer); showTimer = null; cur = null }

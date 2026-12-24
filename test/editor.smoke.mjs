@@ -769,13 +769,15 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await gr.click('#cmenu [data-gcm="rebaseFrom"]')
   check(gr.calls.some(([n, i]) => n === 'scm.rebaseOpen' && i.base === H2), 'Interactive Rebase from Parent opens rebase stub from parent commit')
 
-  // Interactive hover popover in Commit Graph stays open on hover and copies partial selection.
+  // Interactive hover popover in Commit Graph matches GitLens Commit Graph webview (500ms showDelay), stays open on hover, and copies partial selection.
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const gSub = gr.d.querySelector('.g-row .g-sub')
   gSub.dispatchEvent(new gr.w.MouseEvent('mouseover', { bubbles: true }))
   await wait(300)
   const gTip = gr.d.getElementById('tip')
-  check(gTip.classList.contains('on') && gTip.classList.contains('interactive'), 'Commit Graph subject hover opens interactive message popover')
+  check(!gTip.classList.contains('on'), 'Commit Graph subject hover does not open popover prematurely at 300ms')
+  await wait(260)
+  check(gTip.classList.contains('on') && gTip.classList.contains('interactive'), 'Commit Graph subject hover opens interactive message popover after 500ms delay')
   const gBody = gTip.querySelector('.tip-body')
   check(gBody && gBody.textContent === fullGraphMsg, 'Commit Graph hover popover displays full multi-line message')
   gSub.dispatchEvent(new gr.w.MouseEvent('mouseout', { bubbles: true, relatedTarget: gTip }))
@@ -790,8 +792,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await tick()
   check(copiedTexts.at(-1) === 'Fix price' && !gTip.classList.contains('on'), 'Commit Graph popover Copy copies partial selection and immediately closes popover')
   gSub.dispatchEvent(new gr.w.MouseEvent('mouseover', { bubbles: true }))
-  await wait(300)
-  check(gTip.classList.contains('on'), 'Commit Graph popover re-opens on hover')
+  await wait(560)
+  check(gTip.classList.contains('on'), 'Commit Graph popover re-opens on hover after 500ms')
   gr.w.dispatchEvent(new gr.w.Event('blur'))
   check(!gTip.classList.contains('on'), 'window blur closes Commit Graph popover')
 

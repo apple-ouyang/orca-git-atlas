@@ -2,6 +2,15 @@
 
 All notable changes are listed here.
 
+## [1.2.4] - 2026-12-24
+
+### Fixed
+- **Align Commit Message Hover Popover Delay with GitLens / VS Code**:
+  - Sidebar commit message popovers (`Commits`, `Search & Compare`, sidebar `Graph`) now match VS Code's `workbench.hover.delay` used by GitLens's native Commits TreeView: **1500 ms on macOS**, **500 ms on Windows/Linux**, and **500 ms** (`workbench.hover.reducedDelay`) when switching to another row while a popover is already open (previously 250 ms / 240 ms).
+  - Full-width Commit Graph subject hover popovers now match GitLens's Commit Graph webview (`gl-popover` / `gl-tooltip`): **500 ms** show and switch delay (previously 250 ms / 240 ms).
+  - Fixed a switch race where leaving row A onto row B scheduled a 280 ms hide that cancelled the 500 ms switch timer; pending target rows are now tracked so diagonal movement onto the popover stays open, dwelling switches cleanly at 500 ms, and leaving into empty space still dismisses after 280 ms.
+  - Short non-interactive icon tooltips remain snappy at 250 ms.
+
 ## [1.2.3] - 2026-12-23
 
 ### Fixed

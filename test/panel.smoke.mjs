@@ -1246,12 +1246,15 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
     'top-level Copy Message copies full commit message'
   )
 
-  // Hovering a commit row opens #tip.interactive, stays open when mouse enters #tip, and supports select-all & partial copy.
+  // Hovering a commit row opens #tip.interactive after VS Code workbench.hover.delay (500ms on non-Mac jsdom, NOT 250ms),
+  // stays open when mouse enters #tip, and supports select-all & partial copy.
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   cRow.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }))
   await wait(300)
   const tipEl = d.getElementById('tip')
-  check(tipEl.classList.contains('on') && tipEl.classList.contains('interactive'), 'hovering commit opens interactive message popover')
+  check(!tipEl.classList.contains('on'), 'hovering commit does not open popover prematurely at 300ms')
+  await wait(260)
+  check(tipEl.classList.contains('on') && tipEl.classList.contains('interactive'), 'hovering commit opens interactive message popover after 500ms delay')
   const tipBody = tipEl.querySelector('.tip-body')
   check(tipBody && tipBody.textContent.includes('Top <b>commit</b>'), 'popover body renders commit message text')
   cRow.dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true, relatedTarget: tipEl }))
@@ -1274,7 +1277,7 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
 
   // Re-open popover: partial selection + Cmd+C copies only selected substring, and window blur (clicking outside iframe) closes it.
   cRow.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }))
-  await wait(300)
+  await wait(560)
   const tipBody2 = tipEl.querySelector('.tip-body')
   const textNode = tipBody2.firstChild
   const partialRange = d.createRange()
@@ -1295,7 +1298,7 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
 
   // Re-open popover: right-clicking inside opens copy menu while keeping popover open, and Copy Selection closes both.
   cRow.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }))
-  await wait(300)
+  await wait(560)
   const tipBody3 = tipEl.querySelector('.tip-body')
   const r3 = d.createRange()
   r3.setStart(tipBody3.firstChild, 0); r3.setEnd(tipBody3.firstChild, 3)
@@ -1344,6 +1347,54 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   check(noticesText().includes('scm.status answered with more than 1 MiB'), 'scm.status failure keeps error banner visible')
   handlers['scm.context'] = prevContext
   handlers['scm.status'] = prevStatus
+}
+
+// Regression: on macOS, sidebar commit message popover waits 1500ms (VS Code workbench.hover.delay default) before opening.
+{
+  const macDom = new JSDOM(html, {
+    runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      Object.defineProperty(win.navigator, 'platform', { value: 'MacIntel', configurable: true })
+      win.SCM_POLL_MS = 20
+      win.orca = {
+        plugin: {
+          request: async (name, input) => { const h = handlers[name]; return h ? h(input) : status },
+          on: () => ({ dispose() {} })
+        },
+        storage: { get: async () => null, set: async () => {} },
+        shell: { openExternal: async () => ({ opened: true }) }
+      }
+    }
+  })
+  const mw = macDom.window, md = mw.document
+  const mwait = (ms) => new Promise((r) => setTimeout(r, ms))
+  await mwait(80)
+  const commitsToggle = md.querySelector('[data-act="toggle"][data-key="commits"]')
+  if (!md.querySelector('#commits .crow[data-hash]') && commitsToggle) {
+    commitsToggle.dispatchEvent(new mw.MouseEvent('click', { bubbles: true }))
+    await mwait(80)
+  }
+  const mRow = md.querySelector('#commits .crow[data-hash]')
+  check(!!mRow, 'macOS panel renders commit row')
+  if (mRow) {
+    mRow.dispatchEvent(new mw.MouseEvent('mouseover', { bubbles: true }))
+    await mwait(650)
+    const mTip = md.getElementById('tip')
+    check(!mTip.classList.contains('on'), 'on macOS, commit popover does not open at 650ms (matches VS Code 1500ms workbench.hover.delay)')
+    await mwait(950)
+    check(mTip.classList.contains('on') && mTip.classList.contains('interactive'), 'on macOS, commit popover opens after 1500ms')
+    // Switching to a second row while open uses reducedDelay (500ms), not 240ms.
+    const mRows = md.querySelectorAll('#commits .crow[data-hash]')
+    if (mRows[1]) {
+      mRow.dispatchEvent(new mw.MouseEvent('mouseout', { bubbles: true, relatedTarget: mRows[1] }))
+      mRows[1].dispatchEvent(new mw.MouseEvent('mouseover', { bubbles: true }))
+      await mwait(300)
+      check(mTip.querySelector('.tip-body')?.textContent.includes('Top <b>commit</b>'), 'switching commit popover waits beyond 300ms (uses 500ms reducedDelay)')
+      await mwait(280)
+      check(mTip.querySelector('.tip-body')?.textContent.includes('Root'), 'switching commit popover updates after 500ms reducedDelay')
+    }
+  }
+  mw.close()
 }
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)

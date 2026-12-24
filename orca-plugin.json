@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "git-atlas",
   "name": "Git Atlas",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, Stashes, Worktrees, and GitHub Pull Requests for Orca — bilingual (EN / 中文).",
   "license": "MIT",
   "author": {

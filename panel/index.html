@@ -3270,11 +3270,17 @@ setInterval(() => {
 const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
 ;(() => {
   const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip)
-  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = ''
+  const isMac = (navigator.userAgentData && navigator.userAgentData.platform === 'macOS') || /Mac/i.test(navigator.platform || navigator.userAgent || '')
+  // Match VS Code workbench.hover.delay (used by GitLens's Commits TreeView):
+  // 1500ms on macOS, 500ms on Windows/Linux; workbench.hover.reducedDelay (500ms) when switching while open.
+  const INTERACTIVE_SHOW_DELAY = isMac ? 1500 : 500
+  const INTERACTIVE_SWITCH_DELAY = 500
+  const SHORT_TIP_DELAY = 250
+  let showTimer = null, hideTimer = null, cur = null, pendingEl = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = ''
   let bodyEl = null, copyBtnEl = null
 
   const clearTimers = () => {
-    clearTimeout(showTimer); showTimer = null
+    clearTimeout(showTimer); showTimer = null; pendingEl = null
     clearTimeout(hideTimer); hideTimer = null
   }
   const getTipSelectedText = () => {
@@ -3436,30 +3442,39 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
     const el = e.target.closest && e.target.closest('[title],[data-tip]')
     if (!el) return
     if (el === cur) {
-      if (interactive) { clearTimeout(hideTimer); hideTimer = null }
+      if (interactive) { clearTimeout(hideTimer); hideTimer = null; clearTimeout(showTimer); showTimer = null; pendingEl = null }
       return
     }
     if (interactive && tip.classList.contains('on')) {
       if (tipHovered || selecting || hasTipSelection() || menuFromTip) return
-      // Keep the interactive popover alive briefly while the pointer moves diagonally toward it.
+      // Keep the interactive popover alive while moving diagonally onto it or dwelling on another row for reducedDelay.
       if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
       if (!el.dataset.tip) return
+      clearTimeout(hideTimer); hideTimer = null
       clearTimeout(showTimer)
+      pendingEl = el
       showTimer = setTimeout(() => {
+        pendingEl = null
         if (tipHovered || selecting || hasTipSelection() || menuFromTip) return
         cur = el
         show(el)
-      }, 240)
+      }, INTERACTIVE_SWITCH_DELAY)
       return
     }
     hide()
     if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
     if (!el.dataset.tip) return
-    cur = el; showTimer = setTimeout(() => show(el), 250)
+    const showDelay = el.dataset.tipInteractive === '1' ? INTERACTIVE_SHOW_DELAY : SHORT_TIP_DELAY
+    cur = el; showTimer = setTimeout(() => show(el), showDelay)
   })
   document.addEventListener('mouseout', (e) => {
-    if (!cur) return
     const next = e.relatedTarget
+    if (pendingEl && pendingEl.contains(e.target) && (!next || !pendingEl.contains(next))) {
+      clearTimeout(showTimer); showTimer = null; pendingEl = null
+      if (interactive && tip.classList.contains('on') && (!next || (!cur?.contains(next) && !tip.contains(next)))) scheduleHide(280)
+      return
+    }
+    if (!cur) return
     if (next && (cur.contains(next) || (interactive && tip.contains(next)))) return
     if (interactive && tip.classList.contains('on')) {
       scheduleHide(280)
