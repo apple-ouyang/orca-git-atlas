@@ -22,7 +22,7 @@ test('hides a remote pill that only repeats a local branch, unless it is preserv
 test('parses log records, sorts refs by category and survives old-Git decorate output', () => {
   const sep = '\x1f'
   const record = (decorate: string, plain: string) =>
-    ['a'.repeat(40), 'Ada', 'a@x.io', '1700000000', 'b'.repeat(40), decorate, plain, 'Subject line\n\nbody text'].join(sep) + '\x1e\n'
+    ['a'.repeat(40), 'Ada', 'a@x.io', '1700000000', '1700000600', 'b'.repeat(40), decorate, plain, 'Subject line\n\nbody text'].join(sep) + '\x1e\n'
   // The worker preserves the upstream's id, which is what keeps `origin/main` next to `main`.
   const modern = parseHistory(
     record('tag: refs/tags/v1\x1dHEAD -> refs/heads/main\x1drefs/remotes/origin/main', ''),
@@ -31,6 +31,8 @@ test('parses log records, sorts refs by category and survives old-Git decorate o
   assert.deepEqual(modern[0].refs.map((r) => r.category), ['branches', 'remote branches', 'tags'])
   assert.equal(modern[0].subject, 'Subject line')
   assert.equal(modern[0].message, 'Subject line\n\nbody text')
+  assert.equal(modern[0].timestamp, 1700000000)
+  assert.equal(modern[0].committerTimestamp, 1700000600)
   assert.deepEqual(modern[0].parents, ['b'.repeat(40)])
   const old = parseHistory(record('%(decorate:prefix=,suffix=,separator=\x1d)', 'HEAD -> refs/heads/main, tag: refs/tags/v1'))
   assert.deepEqual(old[0].refs.map((r) => r.name), ['main', 'v1'])

@@ -11,14 +11,18 @@ const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, 
 
 test('parses log records with refs and stash list rows', () => {
   const log = parseLog(
-    'a'.repeat(40) + '\x1fabc1234\x1fAda\x1f2 hours ago\x1fHEAD -> main, origin/main\x1f' + 'b'.repeat(40) + '\x1fFix bug\x1e\n' +
-      'b'.repeat(40) + '\x1fdef5678\x1fBob\x1f3 days ago\x1f\x1f\x1fInitial\x1e\n'
+    'a'.repeat(40) + '\x1fabc1234\x1fAda\x1fa@x.io\x1f1700000000\x1f1700000900\x1f2 hours ago\x1fHEAD -> main, origin/main\x1f' + 'b'.repeat(40) + '\x1fFix bug\n\nMore details\x1e\n' +
+      'b'.repeat(40) + '\x1fdef5678\x1fBob\x1fb@x.io\x1f1690000000\x1f1690000000\x1f3 days ago\x1f\x1f\x1fInitial\x1e\n'
   )
   assert.equal(log.length, 2)
   assert.deepEqual(log[0].parents, ['b'.repeat(40)])
   assert.deepEqual(log[1].parents, [])
   assert.deepEqual(log[0].refs, ['HEAD -> main', 'origin/main'])
   assert.equal(log[0].subject, 'Fix bug')
+  assert.equal(log[0].message, 'Fix bug\n\nMore details')
+  assert.equal(log[0].email, 'a@x.io')
+  assert.equal(log[0].timestamp, 1700000000)
+  assert.equal(log[0].committerTimestamp, 1700000900)
   assert.deepEqual(log[1].refs, [])
 
   const stashes = parseStashes(

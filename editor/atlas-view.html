@@ -311,6 +311,19 @@
   #tip.interactive { pointer-events: auto; max-width: min(460px, calc(100vw - 24px)); max-height: min(65vh, 420px); padding: 0;
                      display: flex; flex-direction: column; white-space: normal; }
   #tip.interactive::before { content: ''; position: absolute; left: -6px; right: -6px; top: -10px; bottom: -10px; z-index: -1; }
+  #tip .tip-head { padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; line-height: 1.35; flex: none;
+                   border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-popover));
+                   border-radius: var(--r-sm) var(--r-sm) 0 0; }
+  #tip .tip-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  #tip .tip-author { font-weight: 600; color: var(--orca-foreground); }
+  #tip .tip-time { color: var(--dim); font-size: 11px; }
+  #tip .tip-sha { display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--orca-primary, #7ab7ff);
+                  padding: 1px 6px; border-radius: 4px; border: 0; background: color-mix(in srgb, var(--orca-foreground) 7%, transparent); cursor: pointer; }
+  #tip .tip-sha:hover { background: color-mix(in srgb, var(--orca-foreground) 14%, transparent); }
+  #tip .tip-stats { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #tip .tip-stats .st-add { color: var(--add); }
+  #tip .tip-stats .st-del { color: var(--del); }
+  #tip .tip-spacer { margin-right: auto; }
   #tip .tip-body { padding: 8px 10px; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0;
                    white-space: pre-wrap; word-break: break-word; line-height: 1.45; user-select: text; -webkit-user-select: text;
                    cursor: text; outline: none; }
@@ -402,7 +415,7 @@ const freshPr = () => ({ tab: 'conv', tl: null, tlError: null, meta: null, picke
 const freshAtlas = () => ({
   blameTab: 'blame', blameData: null, blameRev: 'HEAD', blamePath: '', blameSelectedLine: null, blameFilter: '',
   fileHistory: null, fhExpanded: {}, fhDiffs: {}, fhCompareA: null, fhCompareB: null, fhCompareDiff: null, fhRestoreAsk: null,
-  graphCommits: [], graphLanes: [], graphAll: true, graphQuery: '', graphLimit: 120, graphHasMore: false,
+  graphCommits: [], graphLanes: [], graphAll: true, graphQuery: '', graphLimit: 120, graphHasMore: false, graphFilesCache: {},
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
   graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false,
   rebaseBase: '', rebaseIsRoot: false, rebaseBranch: null, rebasePlan: [], rebaseLoading: false, rebaseBusy: false, rebaseNotice: null
@@ -982,10 +995,37 @@ function fileHTML(file, i) {
     `</div><div class="file-body">${body}</div></section>`
 }
 
+function formatCommitTime(ts, ct) {
+  if (!ts) return ''
+  const rel = relTime(ts)
+  const abs = dateFmt.format(new Date(ts * 1000))
+  let s = `${rel} (${abs})`
+  if (ct && ct !== ts) {
+    const cRel = relTime(ct)
+    const cText = cRel === rel ? dateFmt.format(new Date(ct * 1000)) : cRel
+    s += state.lang === 'zh' ? `，提交于 ${cText}` : `, committed ${cText}`
+  }
+  return s
+}
+
+function formatCommitStatsHTML(files) {
+  if (!Array.isArray(files)) return ''
+  if (!files.length) return `<span>${esc(state.lang === 'zh' ? '0 个文件' : '0 files')}</span>`
+  let added = 0, removed = 0
+  for (const f of files) {
+    if (typeof f.added === 'number') added += f.added
+    if (typeof f.removed === 'number') removed += f.removed
+  }
+  const count = state.lang === 'zh' ? `${files.length} 个文件` : `${files.length} file${files.length === 1 ? '' : 's'}`
+  return `<span>${esc(count)}</span>` +
+    (added ? `<span class="st-add">+${added}</span>` : '') +
+    (removed ? `<span class="st-del">−${removed}</span>` : '')
+}
+
 function commitHeaderHTML() {
   const info = state.info
   const body = info.message.split('\n').slice(1).join('\n').trim()
-  const when = info.timestamp ? dateFmt.format(new Date(info.timestamp * 1000)) : ''
+  const when = info.timestamp ? formatCommitTime(info.timestamp, info.committerTimestamp) : ''
   if (info.work) {
     const deleted = state.files[0] && state.files[0].status === 'D'
     return `<header><h1 class="subject">${esc(info.subject)}</h1><div class="meta"><span>${esc(tr(info.label))}</span><span class="dim">${esc(info.dir)}</span><span class="grow"></span>` +
@@ -1514,7 +1554,7 @@ function graphPageHTML() {
       }).join('')
       h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
         `${lane}${refs ? `<span class="g-badges">${refs}</span>` : ''}` +
-        `<span class="g-sub" title="${esc(c.message || c.subject)}" data-tip-interactive="1">${esc(c.subject)}</span>` +
+        `<span class="g-sub" title="${esc(c.message || c.subject)}" data-tip-interactive="1" data-tip-commit="${esc(c.hash)}">${esc(c.subject)}</span>` +
         `<span class="g-author">${esc(c.author)}</span>` +
         `<span class="g-date">${esc(c.date || relTime(c.timestamp))}</span>` +
         `<span class="g-sha">${esc(c.short)}</span></div>`
@@ -1538,7 +1578,7 @@ function graphPageHTML() {
   } else {
     const info = state.graphInfo
     h += `<div class="subject" style="font-size:15px">${esc(info.subject)}</div>` +
-      `<div class="meta"><span>${esc(info.author)}</span><span>${info.timestamp ? esc(dateFmt.format(new Date(info.timestamp * 1000))) : ''}</span>` +
+      `<div class="meta"><span>${esc(info.author)}</span><span>${info.timestamp ? esc(formatCommitTime(info.timestamp, info.committerTimestamp)) : ''}</span>` +
       `<span class="hash">${esc(info.short)}</span>` +
       `<button class="btn" data-act="copySha" data-hash="${esc(info.hash)}">${esc(tr('Copy SHA'))}</button>` +
       `<button class="btn" data-act="copyCommitMsg" data-hash="${esc(info.hash)}">${esc(tr('Copy Commit Message'))}</button>` +
@@ -2835,7 +2875,7 @@ orca.document.onDidChange((doc) => {
   const INTERACTIVE_SHOW_DELAY = 500
   const INTERACTIVE_SWITCH_DELAY = 500
   const SHORT_TIP_DELAY = 250
-  let showTimer = null, hideTimer = null, cur = null, pendingEl = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = ''
+  let showTimer = null, hideTimer = null, cur = null, pendingEl = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = '', tipCommitHash = ''
   let bodyEl = null, copyBtnEl = null, tipMenuOpen = false
 
   const clearTimers = () => {
@@ -2880,7 +2920,7 @@ orca.document.onDidChange((doc) => {
     clearTimers()
     clearTipSelection()
     if (tipMenuOpen) closeMenu()
-    cur = null; interactive = false; tipHovered = false; selecting = false; copiedInTip = false; tipMenuOpen = false; fullText = ''
+    cur = null; interactive = false; tipHovered = false; selecting = false; copiedInTip = false; tipMenuOpen = false; fullText = ''; tipCommitHash = ''
     bodyEl = null; copyBtnEl = null
     tip.classList.remove('on', 'interactive')
     tip.textContent = ''
@@ -2892,23 +2932,61 @@ orca.document.onDidChange((doc) => {
       hide()
     }, delay)
   }
-  const copyViaWorker = (text, isSel) => {
-    request('scm.copy', { text }).then(() => toast(tr(isSel ? 'Selection copied.' : 'Message copied.'))).catch((err) => toast(errText(err), true))
+  const copyViaWorker = (text, label) => {
+    const msg = label === 'sha' ? (state.lang === 'zh' ? '已复制 SHA。' : 'SHA copied.') : tr(label ? 'Selection copied.' : 'Message copied.')
+    request('scm.copy', { text }).then(() => toast(msg)).catch((err) => toast(errText(err), true))
+  }
+  const positionTip = (r) => {
+    const w = tip.offsetWidth, h = tip.offsetHeight
+    const gap = interactive ? 2 : 6
+    tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6)) + 'px'
+    tip.style.top = (r.bottom + h + gap + 4 > window.innerHeight ? Math.max(6, r.top - h - gap) : r.bottom + gap) + 'px'
+  }
+  const tipHeadHTML = (c) => {
+    const timeText = c.timestamp ? formatCommitTime(c.timestamp, c.committerTimestamp) : (c.date || '')
+    const sha = c.short || (c.hash ? c.hash.slice(0, 7) : '')
+    const cached = state.graphFilesCache[c.hash]
+    const stats = cached && cached.status === 'ready' ? formatCommitStatsHTML(cached.files) : ''
+    const refs = (c.refs || []).map((r) => {
+      const name = typeof r === 'string' ? r : r.name
+      const cls = /HEAD/.test(name) ? 'head' : (typeof r === 'object' && r.category === 'remote branches') || name.includes('/') ? 'remote' : ''
+      return `<span class="g-badge ${cls}">${esc(name)}</span>`
+    }).join('')
+    return `<div class="tip-row"><span class="tip-author">${esc(c.author || '')}</span>` +
+      (timeText ? `<span class="tip-time">${esc(timeText)}</span>` : '') + `</div>` +
+      `<div class="tip-row"><button type="button" class="tip-sha" data-tip-act="copySha" title="${esc(tr('Copy SHA'))}">${esc(sha)}</button>` +
+      `<span class="tip-stats" data-tip-stats="1">${stats}</span></div>` +
+      (refs ? `<div class="tip-row">${refs}</div>` : '')
   }
   const show = (el) => {
     const text = el.dataset.tip
     if (!text || !document.contains(el)) return
     interactive = el.dataset.tipInteractive === '1'
     fullText = text
+    tipCommitHash = ''
     tip.classList.toggle('interactive', interactive)
     if (interactive) {
       tip.innerHTML = ''
+      const commitObj = el.dataset.tipCommit ? (state.graphCommits || []).find((x) => x.hash === el.dataset.tipCommit) : null
+      if (commitObj) {
+        tipCommitHash = commitObj.hash
+        const headEl = document.createElement('div')
+        headEl.className = 'tip-head'
+        headEl.innerHTML = tipHeadHTML(commitObj)
+        tip.append(headEl)
+      }
       bodyEl = document.createElement('div')
       bodyEl.className = 'tip-body'
       bodyEl.tabIndex = -1
       bodyEl.textContent = text
       const bar = document.createElement('div')
       bar.className = 'tip-bar'
+      if (tipCommitHash) {
+        const shaBtn = document.createElement('button')
+        shaBtn.type = 'button'; shaBtn.className = 'tip-act tip-spacer'; shaBtn.dataset.tipAct = 'copySha'
+        shaBtn.textContent = tr('Copy SHA')
+        bar.append(shaBtn)
+      }
       const selBtn = document.createElement('button')
       selBtn.type = 'button'; selBtn.className = 'tip-act'; selBtn.dataset.tipAct = 'selectAll'
       selBtn.textContent = tr('Select All')
@@ -2917,15 +2995,26 @@ orca.document.onDidChange((doc) => {
       copyBtnEl.textContent = tr('Copy')
       bar.append(selBtn, copyBtnEl)
       tip.append(bodyEl, bar)
+      if (tipCommitHash && !state.graphFilesCache[tipCommitHash] && state.stub && state.stub.workspaceId) {
+        const h = tipCommitHash
+        state.graphFilesCache[h] = { status: 'loading' }
+        request('scm.commitFiles', { workspaceId: state.stub.workspaceId, hash: h }).then((res) => {
+          state.graphFilesCache[h] = { status: 'ready', files: res.files || [] }
+          if (interactive && tip.classList.contains('on') && tipCommitHash === h) {
+            const stEl = tip.querySelector('[data-tip-stats]')
+            if (stEl) stEl.innerHTML = formatCommitStatsHTML(res.files || [])
+            if (cur) positionTip(cur.getBoundingClientRect())
+          }
+        }).catch(() => {
+          delete state.graphFilesCache[h]
+        })
+      }
     } else {
       bodyEl = null; copyBtnEl = null
       tip.textContent = text
     }
     tip.classList.add('on')
-    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight
-    const gap = interactive ? 2 : 6
-    tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6)) + 'px'
-    tip.style.top = (r.bottom + h + gap + 4 > window.innerHeight ? Math.max(6, r.top - h - gap) : r.bottom + gap) + 'px'
+    positionTip(el.getBoundingClientRect())
   }
 
   tip.addEventListener('mouseenter', () => {
@@ -2953,7 +3042,10 @@ orca.document.onDidChange((doc) => {
     if (!actBtn) return
     e.stopPropagation()
     if (actBtn.dataset.tipAct === 'selectAll') selectAllTip()
-    else if (actBtn.dataset.tipAct === 'copy') {
+    else if (actBtn.dataset.tipAct === 'copySha') {
+      if (tipCommitHash) copyViaWorker(tipCommitHash, 'sha')
+      hide()
+    } else if (actBtn.dataset.tipAct === 'copy') {
       const sel = getTipSelectedText()
       copyViaWorker(sel || fullText, !!sel)
       hide()
@@ -2970,7 +3062,8 @@ orca.document.onDidChange((doc) => {
     menu.innerHTML =
       (sel ? `<button data-tcm="copySel">${esc(tr('Copy Selection'))}</button>` : '') +
       `<button data-tcm="selectAll">${esc(tr('Select All'))}</button>` +
-      `<button data-tcm="copyAll">${esc(tr('Copy Commit Message'))}</button>`
+      `<button data-tcm="copyAll">${esc(tr('Copy Commit Message'))}</button>` +
+      (tipCommitHash ? `<button data-tcm="copySha">${esc(tr('Copy SHA'))}</button>` : '')
     document.body.appendChild(menu)
     menu.style.left = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 6) + 'px'
     menu.style.top = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 6) + 'px'
@@ -2982,6 +3075,7 @@ orca.document.onDidChange((doc) => {
       if (b.dataset.tcm === 'copySel') { copyViaWorker(sel, true); hide() }
       else if (b.dataset.tcm === 'selectAll') selectAllTip()
       else if (b.dataset.tcm === 'copyAll') { copyViaWorker(fullText, false); hide() }
+      else if (b.dataset.tcm === 'copySha') { copyViaWorker(tipCommitHash, 'sha'); hide() }
     })
   })
 

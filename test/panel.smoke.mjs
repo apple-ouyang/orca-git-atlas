@@ -60,9 +60,9 @@ const handlers = {
   'scm.show': () => ({ text: 'commit abc\n+line\n', truncated: false }),
   'scm.history': () => ({
     items: [
-      { hash: H('a'), short: 'aaaaaaa', subject: 'Top <b>commit</b>', message: 'Top <b>commit</b>\n\nbody', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, parents: [H('b')],
+      { hash: H('a'), short: 'aaaaaaa', subject: 'Top <b>commit</b>', message: 'Top <b>commit</b>\n\nbody', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, committerTimestamp: 1700086400, parents: [H('b')],
         refs: [ref('refs/heads/main', 'main', 'branches'), ref('refs/remotes/origin/main', 'origin/main', 'remote branches'), ref('refs/tags/v1', 'v1', 'tags'), ref('refs/tags/v2', 'v2', 'tags')] },
-      { hash: H('b'), short: 'bbbbbbb', subject: 'Root', message: 'Root', author: 'Bob', email: 'b@x.io', timestamp: 1690000000, parents: [], refs: [] }
+      { hash: H('b'), short: 'bbbbbbb', subject: 'Root', message: 'Root', author: 'Bob', email: 'b@x.io', timestamp: 1690000000, committerTimestamp: 1690000000, parents: [], refs: [] }
     ],
     // Second commit has a parallel lane open, so its graph is wider than the first's.
     graph: [
@@ -1255,8 +1255,14 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   check(!tipEl.classList.contains('on'), 'hovering commit does not open popover prematurely at 300ms')
   await wait(260)
   check(tipEl.classList.contains('on') && tipEl.classList.contains('interactive'), 'hovering commit opens interactive message popover after 500ms delay')
+  const tipHead = tipEl.querySelector('.tip-head')
   const tipBody = tipEl.querySelector('.tip-body')
+  check(tipHead && tipHead.textContent.includes('aaaaaaa') && tipHead.textContent.includes('Ada') && tipHead.textContent.includes('main') && tipHead.textContent.includes('origin/main'), 'popover header shows short SHA, author, and refs')
+  check(tipHead && tipHead.textContent.includes('committed'), 'popover header shows committer time when it differs from author time')
+  await tick()
+  check(tipHead && tipHead.textContent.includes('2 files') && tipHead.textContent.includes('+6') && tipHead.textContent.includes('−1'), 'popover header shows file count and +/− stats')
   check(tipBody && tipBody.textContent.includes('Top <b>commit</b>'), 'popover body renders commit message text')
+  check(!!tipEl.querySelector('[data-tip-act="copySha"]'), 'popover exposes Copy SHA action')
   cRow.dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true, relatedTarget: tipEl }))
   tipEl.dispatchEvent(new w.MouseEvent('mouseenter', { bubbles: false }))
   await wait(350)
@@ -1305,9 +1311,32 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   sel.removeAllRanges(); sel.addRange(r3)
   tipBody3.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))
   await tick()
-  check(tipEl.classList.contains('on') && d.querySelector('#menu [data-menu="tipCopySel"]') !== null && d.querySelector('#menu [data-menu="tipCopyAll"]') !== null, 'right-clicking inside popover shows Copy Selection and Copy Message while keeping popover open')
+  check(tipEl.classList.contains('on') && d.querySelector('#menu [data-menu="tipCopySel"]') !== null && d.querySelector('#menu [data-menu="tipCopyAll"]') !== null && d.querySelector('#menu [data-menu="tipCopySha"]') !== null, 'right-clicking inside popover shows Copy Selection, Copy Message, and Copy SHA while keeping popover open')
   await click('#menu [data-menu="tipCopySel"]')
   check(calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === 'Top' && !tipEl.classList.contains('on'), 'popover context menu Copy Selection copies selected text and closes popover')
+
+  // Copy SHA button in popover copies full 40-char commit hash and dismisses popover.
+  cRow.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }))
+  await wait(560)
+  const copyBeforeSha = calls.filter(([n]) => n === 'scm.copy').length
+  tipEl.querySelector('[data-tip-act="copySha"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
+  await tick()
+  check(
+    calls.filter(([n]) => n === 'scm.copy').length === copyBeforeSha + 1 &&
+      calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === H('a') &&
+      !tipEl.classList.contains('on'),
+    'popover Copy SHA button copies full commit hash and dismisses popover'
+  )
+
+  // Expanded commit .cmeta shows clickable short SHA and file stats.
+  if (!d.querySelector('.cexp .cmeta')) await click('[data-act="toggleCommitFiles"]', 0)
+  const cMeta = d.querySelector('.cexp .cmeta')
+  check(cMeta && cMeta.querySelector('.cmeta-sha')?.textContent === 'aaaaaaa' && cMeta.textContent.includes('2 files') && cMeta.textContent.includes('+6'), 'expanded commit metadata shows clickable short SHA and stats')
+  if (cMeta && cMeta.querySelector('.cmeta-sha')) {
+    cMeta.querySelector('.cmeta-sha').dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
+    await tick()
+    check(calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === H('a'), 'clicking short SHA in expanded metadata copies full hash')
+  }
 }
 
 // Regression: untracked directory entries and truncated status render cleanly, and status failure does not claim "not a Git repository".

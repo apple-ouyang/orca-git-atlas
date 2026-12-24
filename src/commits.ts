@@ -11,7 +11,7 @@ const DECORATE_SEPARATOR = '\x1d'
  * older than 2.33 echoes it back unexpanded, so `%D` rides along as the fallback.
  */
 export const HISTORY_FORMAT =
-  ['%H', '%aN', '%aE', '%at', '%P', '%(decorate:prefix=,suffix=,separator=%x1d)', '%D', '%B'].join('%x1f') + '%x1e'
+  ['%H', '%aN', '%aE', '%at', '%ct', '%P', '%(decorate:prefix=,suffix=,separator=%x1d)', '%D', '%B'].join('%x1f') + '%x1e'
 
 const REF_ORDER: Record<ScmRef['category'], number> = { branches: 1, 'remote branches': 2, tags: 3 }
 
@@ -73,8 +73,8 @@ export function parseHistory(raw: string, preserve: string[] = []): ScmHistoryIt
     .filter((record) => record !== '')
     .map((record) => {
       const fields = record.split(FIELD)
-      const [hash, author, email, at, parents, decorate, plain] = fields
-      const message = fields.slice(7).join(FIELD).trimEnd()
+      const [hash, author, email, at, ct, parents, decorate, plain] = fields
+      const message = fields.slice(8).join(FIELD).trimEnd()
       const names = decorate.startsWith('%(decorate')
         ? plain.split(', ')
         : decorate.split(DECORATE_SEPARATOR)
@@ -84,6 +84,7 @@ export function parseHistory(raw: string, preserve: string[] = []): ScmHistoryIt
         author,
         email,
         timestamp: Number(at) || 0,
+        committerTimestamp: Number(ct) || 0,
         parents: parents ? parents.split(' ') : [],
         refs: dedupeRemoteRefs(parseRefs(names), preserve),
         subject: message.split(/\r?\n/, 1)[0].trim() || '(no commit message)',

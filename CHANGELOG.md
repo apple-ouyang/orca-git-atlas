@@ -2,6 +2,15 @@
 
 All notable changes are listed here.
 
+## [1.2.5] - 2026-12-24
+
+### Added
+- **GitLens-Style Rich Commit Hover Popover & Expanded SHA Metadata**:
+  - Upgraded the interactive commit hover popover across `Commits`, `Search & Compare`, sidebar `Graph`, and the full-width Commit Graph to display a structured header above the full selectable commit message: avatar/initials, author (`You` when matching `git config user.email`), relative + absolute timestamp (plus committer timestamp `%ct` when it differs from author time), clickable short SHA (copies full 40-char hash), remote link button (sidebar), lazily fetched file change stats (`N files +A −D`), and branch/tag refs.
+  - Added a `Copy SHA` button to the popover action bar and a `Copy SHA` item to the popover right-click menu while keeping `Select All` / `Copy` scoped strictly to the commit message body.
+  - Added clickable short SHA and file change summary stats (`N files +A −D`) to the expanded commit metadata row (`.cmeta`) in the sidebar `Commits` section, and dual timestamps to commit detail headers in `atlas-view.html`.
+  - Extended `LOG_FORMAT` / `HISTORY_FORMAT` (`src/history.ts`, `src/commits.ts`) and `ScmCommit` / `ScmHistoryItem` (`src/protocol.ts`) to include committer timestamp (`%ct`) and full commit metadata (`%ae`, `%at`, `%B` in `scm.log`) without slowing down initial `git log` with per-commit stats or GPG checks.
+
 ## [1.2.4] - 2026-12-24
 
 ### Fixed

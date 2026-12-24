@@ -6,7 +6,7 @@ const FIELD = '\x1f'
 const RECORD = '\x1e'
 
 /** Pass to `git log --format=`; `parseLog` reads exactly this shape. */
-export const LOG_FORMAT = ['%H', '%h', '%an', '%ar', '%D', '%P', '%s'].join('%x1f') + '%x1e'
+export const LOG_FORMAT = ['%H', '%h', '%an', '%ae', '%at', '%ct', '%ar', '%D', '%P', '%B'].join('%x1f') + '%x1e'
 /** Pass to `git stash list --format=`; `parseStashes` reads exactly this shape. */
 export const STASH_FORMAT = ['%gd', '%gs', '%cr', '%H'].join('%x1f') + '%x1e'
 
@@ -16,13 +16,20 @@ export function parseLog(raw: string): ScmCommit[] {
     .map((record) => record.replace(/^\n/, ''))
     .filter((record) => record !== '')
     .map((record) => {
-      const [hash, short, author, date, refs, parents, subject] = record.split(FIELD)
+      const fields = record.split(FIELD)
+      const [hash, short, author, email, at, ct, date, refs, parents] = fields
+      const message = fields.slice(9).join(FIELD).trimEnd()
+      const subject = message.split(/\r?\n/, 1)[0].trim() || '(no commit message)'
       return {
         hash,
         short,
         author,
+        email,
+        timestamp: Number(at) || 0,
+        committerTimestamp: Number(ct) || 0,
         date,
         subject,
+        message,
         refs: refs ? refs.split(', ').filter(Boolean) : [],
         parents: parents ? parents.split(' ') : []
       }

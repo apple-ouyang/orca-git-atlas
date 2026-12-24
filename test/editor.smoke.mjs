@@ -741,8 +741,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const gr = mount({
     files: [{ path: 'src/a.ts', status: 'M', added: 1, removed: 0 }],
     extra: {
-      'scm.log': (i) => { logInputs.push(i); return { commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1h ago', refs: ['HEAD -> main'], parents: [H2], subject: 'Fix price', message: fullGraphMsg }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] } },
-      'scm.commitInfo': () => ({ hash: HASH, short: 'aaaaaaa', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, parents: [H2], refs: [], subject: 'Fix price', message: fullGraphMsg }),
+      'scm.log': (i) => { logInputs.push(i); return { commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, committerTimestamp: 1700086400, date: '1h ago', refs: ['HEAD -> main'], parents: [H2], subject: 'Fix price', message: fullGraphMsg }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] } },
+      'scm.commitInfo': () => ({ hash: HASH, short: 'aaaaaaa', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, committerTimestamp: 1700086400, parents: [H2], refs: [], subject: 'Fix price', message: fullGraphMsg }),
       'scm.copy': (i) => { copiedTexts.push(i.text); return { copied: true } },
       'scm.branches': () => ({ branches: [{ name: 'main', current: true }, { name: 'topic', current: false }] }),
       'scm.refs': () => ({ remotes: ['origin'], remoteBranches: ['origin/main'], tags: ['v1.0.0'] }),
@@ -778,7 +778,11 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(!gTip.classList.contains('on'), 'Commit Graph subject hover does not open popover prematurely at 300ms')
   await wait(260)
   check(gTip.classList.contains('on') && gTip.classList.contains('interactive'), 'Commit Graph subject hover opens interactive message popover after 500ms delay')
+  const gHead = gTip.querySelector('.tip-head')
   const gBody = gTip.querySelector('.tip-body')
+  check(gHead && gHead.textContent.includes('aaaaaaa') && gHead.textContent.includes('Ada') && gHead.textContent.includes('main') && gHead.textContent.includes('committed'), 'Commit Graph popover header shows short SHA, author, refs, and committer time')
+  await tick()
+  check(gHead && gHead.textContent.includes('1 file') && gHead.textContent.includes('+1'), 'Commit Graph popover header shows file change stats')
   check(gBody && gBody.textContent === fullGraphMsg, 'Commit Graph hover popover displays full multi-line message')
   gSub.dispatchEvent(new gr.w.MouseEvent('mouseout', { bubbles: true, relatedTarget: gTip }))
   gTip.dispatchEvent(new gr.w.MouseEvent('mouseenter', { bubbles: false }))
@@ -794,6 +798,11 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   gSub.dispatchEvent(new gr.w.MouseEvent('mouseover', { bubbles: true }))
   await wait(560)
   check(gTip.classList.contains('on'), 'Commit Graph popover re-opens on hover after 500ms')
+  gTip.querySelector('[data-tip-act="copySha"]').dispatchEvent(new gr.w.MouseEvent('click', { bubbles: true }))
+  await tick()
+  check(copiedTexts.at(-1) === HASH && !gTip.classList.contains('on'), 'Commit Graph popover Copy SHA copies full hash and closes popover')
+  gSub.dispatchEvent(new gr.w.MouseEvent('mouseover', { bubbles: true }))
+  await wait(560)
   gr.w.dispatchEvent(new gr.w.Event('blur'))
   check(!gTip.classList.contains('on'), 'window blur closes Commit Graph popover')
 

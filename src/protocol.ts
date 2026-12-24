@@ -39,9 +39,16 @@ declare module 'orca' {
     hash: string
     short: string
     author: string
+    email?: string
+    /** Author time, in seconds since the epoch. */
+    timestamp?: number
+    /** Committer time, in seconds since the epoch. */
+    committerTimestamp?: number
     /** Relative, as `git log %ar` prints it ("3 hours ago"). */
     date: string
     subject: string
+    /** Full commit message (subject + body). */
+    message?: string
     /** Branch and tag names pointing at this commit. */
     refs: string[]
     parents: string[]
@@ -100,6 +107,8 @@ declare module 'orca' {
     email: string
     /** Author time, in seconds since the epoch. */
     timestamp: number
+    /** Committer time, in seconds since the epoch. */
+    committerTimestamp?: number
     parents: string[]
     refs: ScmRef[]
     /** The commit is by the person running the panel (their git `user.email`), which GitLens words as "You". */

@@ -1,6 +1,6 @@
 {
   "name": "orca-git-atlas",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "private": true,
   "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, and GitHub Pull Requests for Orca.",
   "keywords": [
